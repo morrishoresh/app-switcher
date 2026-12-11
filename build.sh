@@ -13,9 +13,7 @@ build/icon-renderer appicon build/AppIcon.iconset
 iconutil -c icns build/AppIcon.iconset -o "$APP/Contents/Resources/AppIcon.icns"
 cp .build/release/AppSwitcher "$APP/Contents/MacOS/"
 cp Info.plist "$APP/Contents/"
-# Ad-hoc signatures are identified by their hash, so macOS would drop the Accessibility grant on every rebuild.
-# Requiring only the bundle identifier keeps the grant across rebuilds.
-codesign --force --sign - --requirements '=designated => identifier "com.morrishoresh.AppSwitcher"' "$APP"
+codesign --force --sign - "$APP"
 echo "Built $APP"
 
 if [[ "${1:-}" == "--install" ]]; then
