@@ -34,6 +34,8 @@ enum AppWindows {
     private static let tabSearchMaxElements = 600
     /// Depth of tabs below their tab group. Firefox nests them in a scroll box and in tab groups.
     private static let tabDepthInGroup = 4
+    /// Vertical tabs narrower than this show no titles: Firefox's sidebar collapsed to icons.
+    private static let minVerticalTabWidth: CGFloat = 100
     private static let accessibilityStartDelay: TimeInterval = 0.5
     /// Accessibility element IDs tried when looking up windows on other Spaces; apps number their elements from 0.
     private static let elementIDSearchLimit: UInt64 = 1000
@@ -191,7 +193,7 @@ enum AppWindows {
         }
     }
 
-    /// The tabs of the shallowest tab group (radio buttons inside an AXTabGroup) with at least two tabs.
+    /// The tabs of the shallowest shown tab group (radio buttons inside an AXTabGroup) with at least two tabs.
     private static func tabs(of window: AXUIElement) -> [TabInfo] {
         var level = [window]
         var visited = 0
@@ -203,7 +205,7 @@ enum AppWindows {
                     let role = attribute(child, kAXRoleAttribute) as? String ?? ""
                     if role == kAXTabGroupRole {
                         let tabs = tabButtons(in: child)
-                        if tabs.count >= 2 { return tabs }
+                        if tabs.count >= 2, isShown(tabs) { return tabs }
                     } else if !contentRoles.contains(role) {
                         next.append(child)
                     }
@@ -231,6 +233,26 @@ enum AppWindows {
                 return tabButtons(in: child, depth: depth + 1)
             }
         }
+    }
+
+    /// False for tabs that are hidden (no size) or in a vertical strip collapsed to icons, as in Firefox's sidebar
+    /// when it is hidden or collapsed.
+    private static func isShown(_ tabs: [TabInfo]) -> Bool {
+        let frames = tabs.compactMap { frame(of: $0.element) }
+        guard frames.count >= 2 else { return true }
+        if frames.allSatisfy({ $0.width < 1 || $0.height < 1 }) { return false }
+        // Stacked: the tabs share a left edge and go down the window.
+        let isVertical = abs(frames[0].minX - frames[1].minX) < 2 && frames[1].minY > frames[0].minY
+        return !(isVertical && frames.allSatisfy { $0.width < minVerticalTabWidth })
+    }
+
+    private static func frame(of element: AXUIElement) -> CGRect? {
+        guard let positionValue = attribute(element, kAXPositionAttribute),
+              let sizeValue = attribute(element, kAXSizeAttribute) else { return nil }
+        var position = CGPoint.zero, size = CGSize.zero
+        guard AXValueGetValue(positionValue as! AXValue, .cgPoint, &position),
+              AXValueGetValue(sizeValue as! AXValue, .cgSize, &size) else { return nil }
+        return CGRect(origin: position, size: size)
     }
 
     /// The app's focused window.
