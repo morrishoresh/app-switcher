@@ -13,6 +13,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     /// Left click on the status item: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
     private let browser = AppBrowserPanel()
+    /// ⌥⇥, anywhere, opens and closes `browser`.
+    private var browserHotKey: HotKey?
     /// Right click (or ⌃-click) on the status item: the settings.
     private let settingsMenu = NSMenu()
     private var retryTimer: Timer?
@@ -48,7 +50,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Time between two presses of + or - that sets the blur amount to its maximum or minimum.
     private static let blurDoublePressInterval: TimeInterval = 0.3
     private weak var blurSlider: NSSlider?
-    /// ⌘⌘B, ⌘⌘+ and ⌘⌘- are ignored while the menu is open.
+    /// ⌘⌘B, ⌘⌘+, ⌘⌘- and ⌥⇥ are ignored while the menu is open.
     private var isMenuOpen = false
     /// Width to height of preview snapshots.
     private static let previewAspect = 0.625
@@ -88,6 +90,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         eventTap.isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
         tracker.start()
         setUpStatusItem()
+        browserHotKey = HotKey(keyCode: kVK_Tab, modifiers: optionKey) { [weak self] in
+            guard let self, !self.isMenuOpen else { return }
+            self.toggleBrowser()
+        }
         let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         log.info("Accessibility trusted: \(trusted)")
         startEventTap()
@@ -132,7 +138,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             if browser.isVisible {
                 browser.dismiss()
             } else if Date().timeIntervalSince(browser.closedAt) > 0.3 {
-                browser.show(entries: controller.currentEntries())
+                showBrowser()
             }
             return
         }
@@ -150,6 +156,14 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         SwitcherPanel.appsPerRow = Int(defaults.double(forKey: Self.appsPerRowKey))
         let dockWidth = defaults.double(forKey: Self.dockPreviewWidthKey)
         DockPreviewPanel.thumbnailSize = CGSize(width: dockWidth, height: (dockWidth * Self.previewAspect).rounded())
+    }
+
+    private func showBrowser() {
+        browser.show(entries: controller.currentEntries())
+    }
+
+    private func toggleBrowser() {
+        if browser.isVisible { browser.dismiss() } else { showBrowser() }
     }
 
     // MARK: - Menu

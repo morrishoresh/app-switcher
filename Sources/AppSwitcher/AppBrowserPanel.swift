@@ -1,24 +1,32 @@
 import AppKit
 
 /// Scrollable list of what the ⌘⇥ switcher lists, centered on the screen with the pointer; opened by clicking the
-/// menu-bar icon. With Each Window Separately on, the windows of an app with more than one are listed under it.
-/// ↑ / ↓ move, Return switches, Esc or a click elsewhere closes.
-final class AppBrowserPanel: NSPanel {
+/// menu-bar icon or with ⌥⇥. With Each Window Separately on, the windows of an app with more than one are listed
+/// under it. Typing filters the list by app name and window title. ↑ / ↓ move, Return switches, Esc clears the
+/// search or, with it empty, closes, as does a click elsewhere.
+final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     /// Called with the chosen entry, after the panel has closed.
     var onChoose: ((SwitcherEntry) -> Void)?
 
     private static let width: CGFloat = 520
     private static let padding: CGFloat = 8
+    private static let searchHeight: CGFloat = 44
     private static let cornerRadius: CGFloat = 20
     /// Largest share of the screen's height the panel takes before it scrolls.
     private static let maxHeightShare: CGFloat = 0.7
 
+    private let searchField = NSSearchField()
     private let scrollView = NSScrollView()
     private let list = FlippedView()
+    private var entries: [SwitcherEntry] = []
     private var rows: [RowView] = []
     private var selected = -1
     /// Pointer location at the last selection by key, so rows scrolled under a still pointer do not take the selection.
     private var keyboardMouseLocation: NSPoint?
+    /// Top edge and visible frame of the screen the panel opened on; it keeps its top edge while the filter changes
+    /// its height.
+    private var top: CGFloat = 0
+    private var screenFrame = NSRect.zero
     /// When the panel last closed: a click on the menu-bar icon that closed it by taking key must not reopen it.
     private(set) var closedAt = Date.distantPast
 
@@ -34,20 +42,35 @@ final class AppBrowserPanel: NSPanel {
         animationBehavior = .utilityWindow
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
 
+        let container = FlippedView(frame: NSRect(x: 0, y: 0, width: Self.width, height: 200))
+        container.autoresizingMask = [.width, .height]
+
+        searchField.placeholderString = "Search apps and windows"
+        searchField.font = .systemFont(ofSize: 15)
+        searchField.controlSize = .large
+        searchField.focusRingType = .none
+        searchField.sendsSearchStringImmediately = true
+        searchField.delegate = self
+        searchField.frame = NSRect(x: 2 * Self.padding, y: Self.padding + 4, width: Self.width - 4 * Self.padding, height: 28)
+        searchField.autoresizingMask = [.width]
+        container.addSubview(searchField)
+
         scrollView.drawsBackground = false
         scrollView.hasVerticalScroller = true
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.automaticallyAdjustsContentInsets = false
-        scrollView.contentInsets = NSEdgeInsets(top: Self.padding, left: 0, bottom: Self.padding, right: 0)
+        scrollView.contentInsets = NSEdgeInsets(top: 0, left: 0, bottom: Self.padding, right: 0)
         scrollView.documentView = list
+        scrollView.frame = NSRect(x: 0, y: Self.searchHeight, width: Self.width, height: 200 - Self.searchHeight)
         scrollView.autoresizingMask = [.width, .height]
+        container.addSubview(scrollView)
 
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular
             glass.cornerRadius = Self.cornerRadius
-            glass.contentView = scrollView
+            glass.contentView = container
             contentView = glass
         } else {
             let background = NSVisualEffectView()
@@ -55,8 +78,8 @@ final class AppBrowserPanel: NSPanel {
             background.blendingMode = .behindWindow
             background.state = .active
             background.maskImage = SwitcherPanel.roundedMask(radius: Self.cornerRadius)
-            scrollView.frame = background.bounds
-            background.addSubview(scrollView)
+            container.frame = background.bounds
+            background.addSubview(container)
             contentView = background
         }
     }
@@ -67,39 +90,22 @@ final class AppBrowserPanel: NSPanel {
     /// Lists `entries` in their order, grouping each app's windows under it, and selects the one ⌘⇥ would select
     /// first: the entry after the front one.
     func show(entries: [SwitcherEntry]) {
-        rows.forEach { $0.removeFromSuperview() }
-        rows = makeRows(entries)
-        if rows.isEmpty {
-            let empty = RowView(kind: .empty, title: "No Windows", detail: nil, icon: nil, entry: nil)
-            rows = [empty]
-        }
-
-        var y: CGFloat = 0
-        for (index, row) in rows.enumerated() {
-            row.frame = NSRect(x: Self.padding, y: y, width: Self.width - 2 * Self.padding, height: row.kind.height)
-            row.autoresizingMask = [.width]
-            row.onHover = { [weak self] in self?.hover(index) }
-            row.onClick = { [weak self] in self?.choose(index) }
-            list.addSubview(row)
-            y += row.kind.height
-        }
-        list.frame = NSRect(x: 0, y: 0, width: Self.width, height: y)
-
+        self.entries = entries
+        searchField.stringValue = ""
         let mouse = NSEvent.mouseLocation
         let screen = NSScreen.screens.first { NSMouseInRect(mouse, $0.frame, false) } ?? NSScreen.main ?? NSScreen.screens[0]
-        let visible = screen.visibleFrame
-        let height = min(y + 2 * Self.padding, visible.height * Self.maxHeightShare)
-        setFrame(NSRect(x: visible.midX - Self.width / 2, y: visible.midY - height / 2, width: Self.width, height: height),
-                 display: false)
-        list.scroll(.zero)
-
+        screenFrame = screen.visibleFrame
+        top = screenFrame.midY + min(contentHeight(rowsHeight: listRows(entries).reduce(0) { $0 + $1.kind.height }),
+                                 screenFrame.height * Self.maxHeightShare) / 2
+        reload()
         keyboardMouseLocation = mouse
         let next = entries.count > 1 ? entries[1] : entries.first
         select(rows.firstIndex { row in
             guard let entry = row.entry, let next, row.kind != .appHeader else { return false }
             return entry.app.processIdentifier == next.app.processIdentifier && entry.window?.id == next.window?.id
-        } ?? -1)
+        } ?? firstChoosable())
         makeKeyAndOrderFront(nil)
+        makeFirstResponder(searchField)
     }
 
     func dismiss() {
@@ -115,12 +121,86 @@ final class AppBrowserPanel: NSPanel {
 
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
-        case 53: dismiss() // Esc
+        case 53: cancel()
         case 36, 76: if selected >= 0 { choose(selected) } // Return, Enter
         case 125: moveSelection(1) // ↓
         case 126: moveSelection(-1) // ↑
         default: super.keyDown(with: event)
         }
+    }
+
+    // MARK: - Search
+
+    func controlTextDidChange(_ notification: Notification) {
+        reload()
+        keyboardMouseLocation = NSEvent.mouseLocation
+        select(firstChoosable())
+    }
+
+    /// ↑ / ↓, Return and Esc typed in the search field act on the list.
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        switch selector {
+        case #selector(NSResponder.moveDown(_:)): moveSelection(1)
+        case #selector(NSResponder.moveUp(_:)): moveSelection(-1)
+        case #selector(NSResponder.insertNewline(_:)): if selected >= 0 { choose(selected) }
+        case #selector(NSResponder.cancelOperation(_:)): cancel()
+        default: return false
+        }
+        return true
+    }
+
+    /// Esc: clears the search, or closes the panel when it is empty.
+    private func cancel() {
+        guard !searchField.stringValue.isEmpty else { return dismiss() }
+        searchField.stringValue = ""
+        controlTextDidChange(Notification(name: NSControl.textDidChangeNotification))
+    }
+
+    /// Entries whose app name or window title contains every word of the search, ignoring case and accents.
+    private func filtered() -> [SwitcherEntry] {
+        let words = searchField.stringValue.split(whereSeparator: \.isWhitespace).map(String.init)
+        guard !words.isEmpty else { return entries }
+        return entries.filter { entry in
+            let text = [entry.app.localizedName, entry.window?.title].compactMap { $0 }.joined(separator: " ")
+            return words.allSatisfy { text.range(of: $0, options: [.caseInsensitive, .diacriticInsensitive]) != nil }
+        }
+    }
+
+    // MARK: - List
+
+    private func listRows(_ entries: [SwitcherEntry]) -> [RowView] {
+        let rows = makeRows(entries)
+        guard rows.isEmpty else { return rows }
+        let title = searchField.stringValue.isEmpty ? "No Windows" : "No Matches"
+        return [RowView(kind: .empty, title: title, detail: nil, icon: nil, entry: nil)]
+    }
+
+    private func contentHeight(rowsHeight: CGFloat) -> CGFloat {
+        Self.searchHeight + rowsHeight + Self.padding
+    }
+
+    /// Rebuilds the rows from the filtered entries and fits the panel to them, keeping its top edge.
+    private func reload() {
+        rows.forEach { $0.removeFromSuperview() }
+        selected = -1
+        rows = listRows(filtered())
+        var y: CGFloat = 0
+        for (index, row) in rows.enumerated() {
+            row.frame = NSRect(x: Self.padding, y: y, width: Self.width - 2 * Self.padding, height: row.kind.height)
+            row.autoresizingMask = [.width]
+            row.onHover = { [weak self] in self?.hover(index) }
+            row.onClick = { [weak self] in self?.choose(index) }
+            list.addSubview(row)
+            y += row.kind.height
+        }
+        list.frame = NSRect(x: 0, y: 0, width: Self.width, height: y)
+        let height = min(contentHeight(rowsHeight: y), screenFrame.height * Self.maxHeightShare)
+        setFrame(NSRect(x: screenFrame.midX - Self.width / 2, y: top - height, width: Self.width, height: height), display: true)
+        list.scroll(.zero)
+    }
+
+    private func firstChoosable() -> Int {
+        rows.firstIndex { $0.entry != nil && $0.kind != .appHeader } ?? rows.firstIndex { $0.entry != nil } ?? -1
     }
 
     private func makeRows(_ entries: [SwitcherEntry]) -> [RowView] {
