@@ -11,6 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var eventTap = EventTap(controller: controller)
     private let dockPreview = DockPreviewController()
     private var statusItem: NSStatusItem!
+    /// Left click on the status item: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
+    private let browser = AppBrowserPanel()
+    /// Right click (or ⌃-click) on the status item: the settings.
+    private let settingsMenu = NSMenu()
     private var retryTimer: Timer?
     private static let enabledKey = "enabled"
     private static let showWindowlessKey = "showAppsWithoutWindows"
@@ -107,12 +111,35 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func setUpStatusItem() {
         statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
-        statusItem.button?.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "AppSwitcher")
-        let menu = NSMenu()
-        menu.delegate = self
-        menu.autoenablesItems = false
-        statusItem.menu = menu
+        if let button = statusItem.button {
+            button.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "AppSwitcher")
+            button.target = self
+            button.action = #selector(statusItemClicked(_:))
+            button.sendAction(on: [.leftMouseDown, .rightMouseDown])
+        }
+        settingsMenu.delegate = self
+        settingsMenu.autoenablesItems = false
+        browser.onChoose = { [weak self] in self?.controller.open($0) }
         updateStatusIcon()
+    }
+
+    /// The menu is attached only while it is shown, so the button's action, not the menu, gets the next click.
+    @objc private func statusItemClicked(_ sender: NSStatusBarButton) {
+        let event = NSApp.currentEvent
+        let isSettings = event?.type == .rightMouseDown || event?.modifierFlags.contains(.control) == true
+        guard isSettings else {
+            // The click that closed the panel, by taking key from it, does not reopen it.
+            if browser.isVisible {
+                browser.dismiss()
+            } else if Date().timeIntervalSince(browser.closedAt) > 0.3 {
+                browser.show(entries: controller.currentEntries())
+            }
+            return
+        }
+        browser.dismiss()
+        statusItem.menu = settingsMenu
+        sender.performClick(nil)
+        statusItem.menu = nil
     }
 
     private func applySizeSettings() {
@@ -138,8 +165,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// handling its event before it is removed.
     private func rebuildOpenMenu() {
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            guard let self, self.isMenuOpen, let menu = self.statusItem.menu else { return }
-            self.buildMenu(menu)
+            guard let self, self.isMenuOpen, self.statusItem.menu === self.settingsMenu else { return }
+            self.buildMenu(self.settingsMenu)
         }
     }
 
@@ -286,7 +313,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     /// Closes the menu, then runs `action` (e.g. one that shows another app).
     private func closeMenu(then action: @escaping () -> Void) {
-        statusItem.menu?.cancelTracking()
+        settingsMenu.cancelTracking()
         DispatchQueue.main.async(execute: action)
     }
 

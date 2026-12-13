@@ -137,12 +137,7 @@ final class SwitcherPanel: NSPanel {
             container.addSubview(item, positioned: .below, relativeTo: labelPill)
             return item
         }
-        // A window is named by its app and title.
-        names = entries.map { entry in
-            let app = entry.app.localizedName ?? ""
-            guard let title = entry.window?.title, !title.isEmpty, title != app else { return app }
-            return "\(app) – \(title)"
-        }
+        names = entries.map(\.name)
         hasWindows = entries.map(\.hasWindows)
         previewWindows = entries.map(\.previewWindow)
 

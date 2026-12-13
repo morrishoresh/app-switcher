@@ -122,9 +122,14 @@ final class SwitcherController {
         }
     }
 
-    private func begin(backward: Bool) {
+    /// What the switcher lists right now, under its settings, in its order.
+    func currentEntries() -> [SwitcherEntry] {
         if showsEachWindow { tracker.noteFrontmostWindow() }
-        entries = tracker.entries(includeWindowless: showsAppsWithoutWindows, eachWindow: showsEachWindow)
+        return tracker.entries(includeWindowless: showsAppsWithoutWindows, eachWindow: showsEachWindow)
+    }
+
+    private func begin(backward: Bool) {
+        entries = currentEntries()
         guard !entries.isEmpty else { return }
         session += 1
         let listed = Set(entries.compactMap(\.previewWindow))
@@ -198,6 +203,11 @@ final class SwitcherController {
         guard isActive, entries.indices.contains(selected) else { return end() }
         let entry = entries[selected]
         end()
+        open(entry, restoreMinimized: restoreMinimized)
+    }
+
+    /// Brings the entry's window or app to the front, or opens a new window for an app without windows.
+    func open(_ entry: SwitcherEntry, restoreMinimized: Bool = false) {
         if let window = entry.window {
             AppWindows.focus(window, of: entry.app)
         } else if entry.hasWindows {

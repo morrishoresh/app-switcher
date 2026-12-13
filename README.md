@@ -11,7 +11,7 @@ An app counts as having a window if it has one on any Space (including other des
 ./build.sh --install  # also copies it to /Applications and launches it
 ```
 
-Grant Accessibility access when asked (System Settings › Privacy & Security › Accessibility). Until then, ⌘⇥ keeps opening the built-in switcher. The menu-bar menu has a status card on top, then a card each for the ⌘⇥ switcher, the Dock and the blur: switch rows with a round icon that fills in when on, and chips for sizes. Clicking them does not close the menu. Launch at Login is at the bottom, or from the command line: `/Applications/AppSwitcher.app/Contents/MacOS/AppSwitcher --launch-at-login on|off`.
+Grant Accessibility access when asked (System Settings › Privacy & Security › Accessibility). Until then, ⌘⇥ keeps opening the built-in switcher. Clicking the menu-bar icon opens a panel in the middle of the screen that lists what ⌘⇥ lists, in the same order and under the same settings (Each Window Separately, Apps Without Windows). An app with one window is one row; the windows of an app with more are listed under it. It scrolls past 70% of the screen height. Hovering or ↑ / ↓ selects, clicking or Return switches as ⌘⇥ does (an app above its windows is brought to the front), and Esc or a click elsewhere closes it. Right-clicking (or ⌃-clicking) it opens the settings menu, which has a status card on top, then a card each for the ⌘⇥ switcher, the Dock and the blur: switch rows with a round icon that fills in when on, and chips for sizes. Clicking them does not close the menu. Launch at Login is at the bottom, or from the command line: `/Applications/AppSwitcher.app/Contents/MacOS/AppSwitcher --launch-at-login on|off`.
 
 ## Keys
 

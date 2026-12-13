@@ -7,6 +7,13 @@ struct SwitcherEntry {
     var window: WindowInfo? = nil
     /// The window whose snapshot shows this entry.
     var previewWindow: CGWindowID? = nil
+
+    /// The app's name; a window is named by its app and title.
+    var name: String {
+        let appName = app.localizedName ?? ""
+        guard let title = window?.title, !title.isEmpty, title != appName else { return appName }
+        return "\(appName) – \(title)"
+    }
 }
 
 /// Keeps running apps, and windows, in most-recently-activated order, like the built-in switcher.
