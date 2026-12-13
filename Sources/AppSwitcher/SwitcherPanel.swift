@@ -7,7 +7,9 @@ final class SwitcherPanel: NSPanel {
     var onClick: ((Int) -> Void)?
 
     private static let margin: CGFloat = 16
-    private static let labelHeight: CGFloat = 26
+    private static let labelHeight: CGFloat = 30
+    private static let pillHeight: CGFloat = 24
+    private static let pillPadding: CGFloat = 12
     /// Icon size of the built-in ⌘⇥ switcher. Icons never get smaller; apps wrap onto another row instead.
     private static let standardIconSize: CGFloat = 128
     private static let iconInset: CGFloat = 10
@@ -20,8 +22,10 @@ final class SwitcherPanel: NSPanel {
     /// Largest share of the row the selected app's preview takes.
     private static let maxSelectedShare: CGFloat = 0.5
 
-    private let background = NSVisualEffectView()
+    /// Holds the items and the label, inside the glass (or, before macOS 26, the HUD material).
+    private let container = NSView()
     private let label = NSTextField(labelWithString: "")
+    private let labelPill = PillView()
     private var items: [ItemView] = []
     private var names: [String] = []
     private var hasWindows: [Bool] = []
@@ -45,16 +49,29 @@ final class SwitcherPanel: NSPanel {
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
 
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = Self.roundedMask(radius: Self.cornerRadius)
-        contentView = background
+        container.autoresizingMask = [.width, .height]
+        if #available(macOS 26.0, *) {
+            let glass = NSGlassEffectView()
+            glass.style = .regular
+            glass.cornerRadius = Self.cornerRadius
+            glass.contentView = container
+            contentView = glass
+        } else {
+            let background = NSVisualEffectView()
+            background.material = .hudWindow
+            background.blendingMode = .behindWindow
+            background.state = .active
+            background.maskImage = Self.roundedMask(radius: Self.cornerRadius)
+            container.frame = background.bounds
+            background.addSubview(container)
+            contentView = background
+        }
 
-        label.font = .systemFont(ofSize: 13, weight: .medium)
+        label.font = .systemFont(ofSize: 13, weight: .semibold)
         label.alignment = .center
         label.lineBreakMode = .byTruncatingTail
-        background.addSubview(label)
+        container.addSubview(labelPill)
+        container.addSubview(label)
     }
 
     override var canBecomeKey: Bool { false }
@@ -109,12 +126,15 @@ final class SwitcherPanel: NSPanel {
 
         items.forEach { $0.removeFromSuperview() }
         items = entries.enumerated().map { index, entry in
-            let item = ItemView(icon: entry.app.icon, dimmed: !entry.hasWindows, inset: Self.iconInset, index: index,
+            let status: ItemView.Status? = !entry.hasWindows ? .noWindows
+                : entry.app.isHidden ? .hidden
+                : entry.window?.isMinimized == true ? .minimized : nil
+            let item = ItemView(icon: entry.app.icon, status: status, inset: Self.iconInset, index: index,
                                 showsPreview: showsPreviews)
             item.snapshot = entry.previewWindow.flatMap { snapshots?[$0] }
             item.onHover = { [weak self] in self?.onHover?($0) }
             item.onClick = { [weak self] in self?.onClick?($0) }
-            background.addSubview(item)
+            container.addSubview(item, positioned: .below, relativeTo: labelPill)
             return item
         }
         // A window is named by its app and title.
@@ -162,10 +182,13 @@ final class SwitcherPanel: NSPanel {
         label.stringValue = hasWindows[index] ? names[index] : "\(names[index]) – New Window"
         label.textColor = hasWindows[index] ? .labelColor : .secondaryLabelColor
         label.sizeToFit()
-        let width = min(label.frame.width + 8, frame.width - 2 * m)
-        let labelX = min(max(items[index].frame.midX - width / 2, m), frame.width - m - width)
-        let y = m + (Self.labelHeight - label.frame.height) / 2
-        label.frame = NSRect(x: labelX, y: y, width: width, height: label.frame.height)
+        // The name sits in a pill under the selected app, kept inside the panel.
+        let pillWidth = min(label.frame.width + 2 * Self.pillPadding, frame.width - 2 * m)
+        let pillX = min(max(items[index].frame.midX - pillWidth / 2, m), frame.width - m - pillWidth)
+        let pillY = m + (Self.labelHeight - Self.pillHeight) / 2
+        labelPill.frame = NSRect(x: pillX, y: pillY, width: pillWidth, height: Self.pillHeight)
+        label.frame = NSRect(x: pillX + Self.pillPadding, y: pillY + (Self.pillHeight - label.frame.height) / 2,
+                             width: pillWidth - 2 * Self.pillPadding, height: label.frame.height)
     }
 
     static func roundedMask(radius: CGFloat) -> NSImage {
@@ -181,7 +204,37 @@ final class SwitcherPanel: NSPanel {
     }
 }
 
+/// Capsule behind the selected app's name.
+private final class PillView: NSView {
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 0.5, dy: 0.5), xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        NSColor.labelColor.withAlphaComponent(0.1).setFill()
+        path.fill()
+        NSColor.labelColor.withAlphaComponent(0.12).setStroke()
+        path.lineWidth = 0.5
+        path.stroke()
+    }
+}
+
 private final class ItemView: NSView {
+    /// Shown as a badge on the icon or snapshot.
+    enum Status {
+        /// Listed without windows: switching opens a new one.
+        case noWindows
+        /// The app is hidden (⌘H).
+        case hidden
+        /// The window this entry stands for is minimized.
+        case minimized
+
+        var symbol: String {
+            switch self {
+            case .noWindows: "plus"
+            case .hidden: "eye.slash.fill"
+            case .minimized: "minus"
+            }
+        }
+    }
+
     var onHover: ((Int) -> Void)?
     var onClick: ((Int) -> Void)?
     var isSelected = false {
@@ -193,16 +246,23 @@ private final class ItemView: NSView {
 
     private static let badgeFraction: CGFloat = 0.3
     private static let maxBadgeSize: CGFloat = 48
+    private static let statusFraction: CGFloat = 0.2
+    private static let maxStatusSize: CGFloat = 26
+    private static let cornerRadius: CGFloat = 14
+    /// The selected app's icon grows by this much and rises, with its shadow spreading.
+    private static let liftScale: CGFloat = 1.06
 
     private let icon: NSImage?
-    private let dimmed: Bool
+    private let status: Status?
     private let inset: CGFloat
     private let index: Int
     private let showsPreview: Bool
 
-    init(icon: NSImage?, dimmed: Bool, inset: CGFloat, index: Int, showsPreview: Bool) {
+    private var dimmed: Bool { status == .noWindows }
+
+    init(icon: NSImage?, status: Status?, inset: CGFloat, index: Int, showsPreview: Bool) {
         self.icon = icon
-        self.dimmed = dimmed
+        self.status = status
         self.inset = inset
         self.index = index
         self.showsPreview = showsPreview
@@ -213,34 +273,98 @@ private final class ItemView: NSView {
 
     override func draw(_ dirtyRect: NSRect) {
         if isSelected {
-            NSColor.labelColor.withAlphaComponent(0.18).setFill()
-            NSBezierPath(roundedRect: bounds.insetBy(dx: 2, dy: 2), xRadius: 12, yRadius: 12).fill()
+            drawSelection()
+        } else if dimmed {
+            // Apps without windows: an empty, dashed slot.
+            let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+            path.lineWidth = 1.5
+            path.setLineDash([6, 4], count: 2, phase: 0)
+            NSColor.secondaryLabelColor.withAlphaComponent(0.35).setStroke()
+            path.stroke()
         }
         let content = bounds.insetBy(dx: inset, dy: inset)
-        guard showsPreview else {
-            // Apps without windows: faded.
-            icon?.draw(in: content, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
-            return
-        }
-        guard let snapshot else {
-            // No snapshot (yet): the icon at full height, centered, faded for apps without windows.
+        guard showsPreview, let snapshot else {
+            // Icon mode, or no snapshot (yet): the icon at full height, centered.
             let side = min(content.width, content.height)
             let iconRect = NSRect(x: content.midX - side / 2, y: content.midY - side / 2, width: side, height: side)
-            icon?.draw(in: iconRect, from: .zero, operation: .sourceOver, fraction: dimmed ? 0.4 : 1)
+            drawIcon(in: isSelected ? lifted(iconRect) : iconRect, raised: isSelected)
+            drawStatus(at: NSPoint(x: iconRect.maxX - side * 0.08, y: iconRect.maxY - side * 0.08), scale: side)
             return
         }
         let fit = min(content.width / CGFloat(snapshot.width), content.height / CGFloat(snapshot.height))
         let imageSize = NSSize(width: CGFloat(snapshot.width) * fit, height: CGFloat(snapshot.height) * fit)
         let imageRect = NSRect(x: content.midX - imageSize.width / 2, y: content.midY - imageSize.height / 2,
                                width: imageSize.width, height: imageSize.height)
+        let imagePath = NSBezierPath(roundedRect: imageRect, xRadius: 8, yRadius: 8)
+        // A soft shadow under the snapshot, deeper when selected.
         NSGraphicsContext.saveGraphicsState()
-        NSBezierPath(roundedRect: imageRect, xRadius: 6, yRadius: 6).addClip()
-        NSImage(cgImage: snapshot, size: imageSize).draw(in: imageRect)
+        shadow(raised: isSelected).set()
+        NSColor.black.setFill()
+        imagePath.fill()
         NSGraphicsContext.restoreGraphicsState()
+        NSGraphicsContext.saveGraphicsState()
+        imagePath.addClip()
+        NSImage(cgImage: snapshot, size: imageSize).draw(in: imageRect, from: .zero, operation: .sourceOver,
+                                                         fraction: dimmed ? 0.5 : 1)
+        NSGraphicsContext.restoreGraphicsState()
+        // Hairline edge.
+        imagePath.lineWidth = 0.5
+        NSColor.white.withAlphaComponent(0.2).setStroke()
+        imagePath.stroke()
         // The app's icon over the snapshot's bottom-left corner.
         let badge = min(Self.maxBadgeSize, content.height * Self.badgeFraction)
         let badgeRect = NSRect(x: imageRect.minX - badge * 0.2, y: imageRect.minY - badge * 0.2, width: badge, height: badge)
-        icon?.draw(in: badgeRect, from: .zero, operation: .sourceOver, fraction: 1)
+        drawIcon(in: badgeRect, raised: false, fraction: 1)
+        drawStatus(at: NSPoint(x: imageRect.maxX - 4, y: imageRect.maxY - 4), scale: imageRect.height)
+    }
+
+    /// A darker (in dark mode, lighter) shade of the panel's background, without an edge.
+    private func drawSelection() {
+        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 3), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+        NSColor.labelColor.withAlphaComponent(0.14).setFill()
+        path.fill()
+    }
+
+    private func drawIcon(in rect: NSRect, raised: Bool, fraction: CGFloat? = nil) {
+        NSGraphicsContext.saveGraphicsState()
+        shadow(raised: raised).set()
+        icon?.draw(in: rect, from: .zero, operation: .sourceOver, fraction: fraction ?? (dimmed ? 0.4 : 1))
+        NSGraphicsContext.restoreGraphicsState()
+    }
+
+    /// Dark circle with the status symbol, centered at `center`, sized from `scale`.
+    private func drawStatus(at center: NSPoint, scale: CGFloat) {
+        guard let status else { return }
+        let side = min(Self.maxStatusSize, scale * Self.statusFraction)
+        let rect = NSRect(x: center.x - side / 2, y: center.y - side / 2, width: side, height: side)
+        let circle = NSBezierPath(ovalIn: rect)
+        NSGraphicsContext.saveGraphicsState()
+        shadow(raised: false).set()
+        NSColor.black.withAlphaComponent(0.65).setFill()
+        circle.fill()
+        NSGraphicsContext.restoreGraphicsState()
+        circle.lineWidth = 1
+        NSColor.white.withAlphaComponent(0.85).setStroke()
+        circle.stroke()
+        let config = NSImage.SymbolConfiguration(pointSize: side * 0.5, weight: .bold)
+            .applying(.init(hierarchicalColor: .white))
+        guard let symbol = NSImage(systemSymbolName: status.symbol, accessibilityDescription: nil)?
+            .withSymbolConfiguration(config) else { return }
+        let size = symbol.size
+        symbol.draw(in: NSRect(x: rect.midX - size.width / 2, y: rect.midY - size.height / 2, width: size.width, height: size.height))
+    }
+
+    private func lifted(_ rect: NSRect) -> NSRect {
+        let grow = rect.width * (Self.liftScale - 1) / 2
+        return rect.insetBy(dx: -grow, dy: -grow).offsetBy(dx: 0, dy: 2)
+    }
+
+    private func shadow(raised: Bool) -> NSShadow {
+        let shadow = NSShadow()
+        shadow.shadowColor = NSColor.black.withAlphaComponent(raised ? 0.35 : 0.22)
+        shadow.shadowBlurRadius = raised ? 8 : 4
+        shadow.shadowOffset = NSSize(width: 0, height: raised ? -4 : -1.5)
+        return shadow
     }
 
     override func updateTrackingAreas() {

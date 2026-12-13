@@ -1,8 +1,8 @@
 import AppKit
 
-/// Blurs the windows of all apps but the frontmost one, on the desktops it is turned on for: a click-through window per
-/// screen and desktop, ordered right below the frontmost app's windows that are in front of all other windows, that
-/// blurs only where the windows behind are. Nothing is blurred while Mission Control, App Exposé or Show Desktop is showing.
+/// Blurs the windows of all apps but the frontmost one, and the desktop, on the desktops it is turned on for: a
+/// click-through window per screen and desktop, ordered right below the frontmost app's windows that are in front of all
+/// other windows, that blurs only where the windows behind and the desktop are. Nothing is blurred while Mission Control, App Exposé or Show Desktop is showing.
 final class BackgroundBlur {
     static let radiusRange: ClosedRange<Double> = 2...60
     /// Window order and frames change without notice (new windows, a window of the front app brought forward); checked
@@ -23,10 +23,6 @@ final class BackgroundBlur {
     /// Also remove the color of the blurred windows.
     var isGrayscale = false {
         didSet { applyEffect() }
-    }
-    /// Also blur the desktop behind the windows.
-    var blursDesktop = false {
-        didSet { update() }
     }
 
     /// A screen on a desktop.
@@ -141,9 +137,9 @@ final class BackgroundBlur {
             let owner = pid(normal[index])
             if owner == front { last = index } else if owner != ownPID { break }
         }
-        // The desktop is not blurred, only the windows behind the front app's.
+        // The windows behind the front app's, and the desktop with them.
         let behind = BlurWindow.appWindowFrames(normal[(last + 1)...])
-        shown.forEach { BlurWindow.limit($0, to: behind, desktop: blursDesktop ? $0.frame : nil) }
+        shown.forEach { BlurWindow.limit($0, to: behind, desktop: $0.frame) }
         let isInPlace = normal.count >= last + 1 + shown.count
             && normal[(last + 1)...].prefix(shown.count).allSatisfy { pid($0) == ownPID }
         guard !isInPlace, let target = normal[last][kCGWindowNumber as String] as? Int else { return }
@@ -153,15 +149,13 @@ final class BackgroundBlur {
     }
 }
 
-/// Blurs the app windows on every screen below a given window level, e.g. all apps behind the switcher panel; the
-/// desktop is not blurred.
+/// Blurs the app windows and the desktop on every screen below a given window level, e.g. everything behind the switcher
+/// panel.
 final class ScreenBlur {
     /// Blur radius in points.
     var radius: Double = 20
     /// Also remove the color of the blurred windows.
     var isGrayscale = false
-    /// Also blur the desktop behind the windows.
-    var blursDesktop = false
     private var windows: [NSWindow] = []
 
     func show(below level: NSWindow.Level) {
@@ -173,7 +167,7 @@ final class ScreenBlur {
             window.level = NSWindow.Level(level.rawValue - 1)
             BlurWindow.setEffect(of: window, radius: radius, grayscale: isGrayscale)
             // The menu bar and the Dock stay sharp.
-            BlurWindow.limit(window, to: frames, desktop: blursDesktop ? screen.visibleFrame : nil)
+            BlurWindow.limit(window, to: frames, desktop: screen.visibleFrame)
             window.orderFrontRegardless()
             return window
         }

@@ -5,19 +5,6 @@ import os
 
 let log = Logger(subsystem: "com.morrishoresh.AppSwitcher", category: "app")
 
-/// One option of a menu-bar setting: picking it stores `value` under `key` and applies it.
-private final class SettingChoice: NSObject {
-    let key: String
-    let value: Double
-    let apply: (Double) -> Void
-
-    init(key: String, value: Double, apply: @escaping (Double) -> Void) {
-        self.key = key
-        self.value = value
-        self.apply = apply
-    }
-}
-
 final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let tracker = AppTracker()
     private lazy var controller = SwitcherController(tracker: tracker)
@@ -30,24 +17,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private static let dockPreviewsKey = "dockPreviews"
     private static let switcherPreviewsKey = "switcherPreviews"
     private static let eachWindowKey = "switcherEachWindow"
-    private let eachWindowItem = NSMenuItem(title: "Show Each Window Separately", action: #selector(toggleEachWindow), keyEquivalent: "")
     private static let switcherPreviewWidthKey = "switcherPreviewWidth"
     private static let switcherOthersScaleKey = "switcherOthersScale"
     private static let dockPreviewWidthKey = "dockPreviewWidth"
     private static let appsPerRowKey = "switcherAppsPerRow"
     /// Before blur was per desktop: on or off everywhere.
     private static let legacyBlurKey = "blurBackground"
-    /// UUIDs of the desktops with Blur Background Apps on.
+    /// The desktop used to be blurred only with its own setting; it is now blurred with the apps.
+    private static let legacyBlurDesktopKey = "blurDesktop"
+    /// UUIDs of the desktops with Blur Background on.
     private static let blurSpacesKey = "blurSpaces"
     private static let switcherBlurKey = "switcherBlurApps"
     private static let blurGrayscaleKey = "blurGrayscale"
-    private let grayscaleItem = NSMenuItem(title: "Grayscale", action: #selector(toggleGrayscale), keyEquivalent: "")
-    private static let blurDesktopKey = "blurDesktop"
-    private let blurDesktopItem = NSMenuItem(title: "Blur Desktop", action: #selector(toggleBlurDesktop), keyEquivalent: "")
-    private let switcherBlurItem = NSMenuItem(title: "Blur All Apps", action: #selector(toggleSwitcherBlur), keyEquivalent: "")
     private static let blurRadiusKey = "blurRadius"
     private let blur = BackgroundBlur()
-    private let blurItem = NSMenuItem(title: "Blur Background Apps on This Desktop", action: #selector(toggleBlur), keyEquivalent: "")
     /// ⌘ tapped, then held again: B (⌘⌘B), anywhere, turns the blur on and off; + and - (⌘⌘+, ⌘⌘-) change the blur
     /// amount.
     private let commandDoubleTap = CommandDoubleTap()
@@ -60,20 +43,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var lastBlurAmountPress: (isIncrease: Bool, at: Date)?
     /// Time between two presses of + or - that sets the blur amount to its maximum or minimum.
     private static let blurDoublePressInterval: TimeInterval = 0.3
-    private var blurSlider: NSSlider?
+    private weak var blurSlider: NSSlider?
     /// ⌘⌘B, ⌘⌘+ and ⌘⌘- are ignored while the menu is open.
     private var isMenuOpen = false
     /// Width to height of preview snapshots.
     private static let previewAspect = 0.625
-    private var choiceItems: [NSMenuItem] = []
-    private let switcherPreviewsItem = NSMenuItem(title: "Show Window Previews", action: #selector(toggleSwitcherPreviews), keyEquivalent: "")
-    private let dockPreviewsItem = NSMenuItem(title: "Dock Previews", action: #selector(toggleDockPreviews), keyEquivalent: "")
-    private let screenRecordingItem = NSMenuItem(title: "Open Screen Recording Settings…", action: #selector(openScreenRecordingSettings), keyEquivalent: "")
-    private let showWindowlessItem = NSMenuItem(title: "Show Apps Without Windows", action: #selector(toggleShowWindowless), keyEquivalent: "")
-    private let enabledItem = NSMenuItem(title: "⌘⇥ Switcher", action: #selector(toggleEnabled), keyEquivalent: "")
-    private let statusLine = NSMenuItem(title: "", action: nil, keyEquivalent: "")
-    private let accessibilityItem = NSMenuItem(title: "Open Accessibility Settings…", action: #selector(openAccessibilitySettings), keyEquivalent: "")
-    private let loginItem = NSMenuItem(title: "Launch at Login", action: #selector(toggleLaunchAtLogin), keyEquivalent: "")
+    private static let switcherPreviewSizes: [(String, Double)] = [("S", 240), ("M", 320), ("L", 400), ("XL", 480)]
+    private static let othersScales: [(String, Double)] = [("40%", 0.4), ("60%", 0.6), ("80%", 0.8), ("Same", 1)]
+    private static let appsPerRowChoices: [(String, Double)] = [("Fit", 0), ("5", 5), ("8", 8), ("10", 10), ("12", 12), ("16", 16)]
+    private static let dockPreviewSizes: [(String, Double)] = [("S", 160), ("M", 220), ("L", 300), ("XL", 380)]
 
     func applicationDidFinishLaunching(_ notification: Notification) {
         UserDefaults.standard.register(defaults: [Self.enabledKey: true, Self.showWindowlessKey: false, Self.dockPreviewsKey: true,
@@ -81,8 +59,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
                                                   Self.switcherOthersScaleKey: 0.6, Self.dockPreviewWidthKey: 220.0,
                                                   Self.appsPerRowKey: 0.0, Self.eachWindowKey: true,
                                                   Self.blurRadiusKey: 20.0,
-                                                  Self.switcherBlurKey: true, Self.blurGrayscaleKey: false,
-                                                  Self.blurDesktopKey: false])
+                                                  Self.switcherBlurKey: true, Self.blurGrayscaleKey: false])
+        UserDefaults.standard.removeObject(forKey: Self.legacyBlurDesktopKey)
+        applySizeSettings()
         controller.showsAppsWithoutWindows = UserDefaults.standard.bool(forKey: Self.showWindowlessKey)
         controller.showsPreviews = UserDefaults.standard.bool(forKey: Self.switcherPreviewsKey)
         controller.showsEachWindow = UserDefaults.standard.bool(forKey: Self.eachWindowKey)
@@ -91,8 +70,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.blursApps = UserDefaults.standard.bool(forKey: Self.switcherBlurKey)
         blur.isGrayscale = UserDefaults.standard.bool(forKey: Self.blurGrayscaleKey)
         controller.blur.isGrayscale = blur.isGrayscale
-        blur.blursDesktop = UserDefaults.standard.bool(forKey: Self.blurDesktopKey)
-        controller.blur.blursDesktop = blur.blursDesktop
         if UserDefaults.standard.object(forKey: Self.blurSpacesKey) == nil {
             // Blur that was on everywhere is turned on for each existing desktop.
             let wasOn = UserDefaults.standard.bool(forKey: Self.legacyBlurKey)
@@ -133,104 +110,208 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         statusItem.button?.image = NSImage(systemSymbolName: "rectangle.on.rectangle", accessibilityDescription: "AppSwitcher")
         let menu = NSMenu()
         menu.delegate = self
-        statusLine.isEnabled = false
-        accessibilityItem.target = self
-        loginItem.target = self
-        enabledItem.target = self
-        showWindowlessItem.target = self
-        switcherPreviewsItem.target = self
-        eachWindowItem.target = self
-        eachWindowItem.indentationLevel = 1
-        blurItem.target = self
-        // A key equivalent cannot show a double press, so the shortcut is part of the title.
-        let blurTitle = NSMutableAttributedString(string: blurItem.title + "   ")
-        blurTitle.append(NSAttributedString(string: "⌘⌘B", attributes: [.foregroundColor: NSColor.secondaryLabelColor]))
-        blurItem.attributedTitle = blurTitle
-        switcherBlurItem.target = self
-        grayscaleItem.target = self
-        grayscaleItem.indentationLevel = 1
-        blurDesktopItem.target = self
-        blurDesktopItem.indentationLevel = 1
-        switcherBlurItem.indentationLevel = 1
-        dockPreviewsItem.target = self
-        screenRecordingItem.target = self
-        // Each feature is turned on and off on its own, with its settings indented below it.
-        statusLine.indentationLevel = 1
-        showWindowlessItem.indentationLevel = 1
-        switcherPreviewsItem.indentationLevel = 1
-        menu.addItem(enabledItem)
-        menu.addItem(statusLine)
-        menu.addItem(eachWindowItem)
-        menu.addItem(showWindowlessItem)
-        menu.addItem(switcherBlurItem)
-        menu.addItem(switcherPreviewsItem)
-        menu.addItem(settingMenu("Selected Preview Size", key: Self.switcherPreviewWidthKey,
-                                 options: [("Small", 240), ("Medium", 320), ("Large", 400), ("Extra Large", 480)]) {
-            SwitcherPanel.previewSize = CGSize(width: $0, height: $0 * Self.previewAspect)
-        })
-        menu.addItem(settingMenu("Other Previews Size", key: Self.switcherOthersScaleKey,
-                                 options: [("40% of Selected", 0.4), ("60% of Selected", 0.6), ("80% of Selected", 0.8),
-                                           ("Same as Selected", 1)]) {
-            SwitcherPanel.previewScale = $0
-        })
-        menu.addItem(settingMenu("Apps per Row", key: Self.appsPerRowKey,
-                                 options: [("As Many as Fit", 0), ("5", 5), ("8", 8), ("10", 10), ("12", 12), ("16", 16)]) {
-            SwitcherPanel.appsPerRow = Int($0)
-        })
-        menu.addItem(.separator())
-        menu.addItem(dockPreviewsItem)
-        menu.addItem(settingMenu("Preview Size", key: Self.dockPreviewWidthKey,
-                                 options: [("Small", 160), ("Medium", 220), ("Large", 300), ("Extra Large", 380)]) {
-            DockPreviewPanel.thumbnailSize = CGSize(width: $0, height: ($0 * Self.previewAspect).rounded())
-        })
-        menu.addItem(.separator())
-        menu.addItem(blurItem)
-        menu.addItem(blurSliderItem())
-        menu.addItem(grayscaleItem)
-        menu.addItem(blurDesktopItem)
-        menu.addItem(.separator())
-        menu.addItem(accessibilityItem)
-        menu.addItem(screenRecordingItem)
-        menu.addItem(loginItem)
-        menu.addItem(.separator())
-        menu.addItem(NSMenuItem(title: "Quit AppSwitcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q"))
+        menu.autoenablesItems = false
         statusItem.menu = menu
         updateStatusIcon()
     }
 
-    /// An indented submenu choosing one value for `key`; applies the stored value now.
-    private func settingMenu(_ title: String, key: String, options: [(String, Double)],
-                             apply: @escaping (Double) -> Void) -> NSMenuItem {
-        let item = NSMenuItem(title: title, action: nil, keyEquivalent: "")
-        item.indentationLevel = 1
-        let submenu = NSMenu()
-        for (name, value) in options {
-            let choice = NSMenuItem(title: name, action: #selector(chooseSetting(_:)), keyEquivalent: "")
-            choice.target = self
-            choice.representedObject = SettingChoice(key: key, value: value, apply: apply)
-            submenu.addItem(choice)
-            choiceItems.append(choice)
-        }
-        item.submenu = submenu
-        apply(UserDefaults.standard.double(forKey: key))
-        return item
+    private func applySizeSettings() {
+        let defaults = UserDefaults.standard
+        let width = defaults.double(forKey: Self.switcherPreviewWidthKey)
+        SwitcherPanel.previewSize = CGSize(width: width, height: width * Self.previewAspect)
+        SwitcherPanel.previewScale = defaults.double(forKey: Self.switcherOthersScaleKey)
+        SwitcherPanel.appsPerRow = Int(defaults.double(forKey: Self.appsPerRowKey))
+        let dockWidth = defaults.double(forKey: Self.dockPreviewWidthKey)
+        DockPreviewPanel.thumbnailSize = CGSize(width: dockWidth, height: (dockWidth * Self.previewAspect).rounded())
     }
 
-    /// Slider for the blur amount, indented under Blur Background Apps; also sets the ⌘⇥ blur. Changes apply while dragging.
-    private func blurSliderItem() -> NSMenuItem {
-        let view = NSView(frame: NSRect(x: 0, y: 0, width: 240, height: 26))
+    // MARK: - Menu
+
+    func menuWillOpen(_ menu: NSMenu) { isMenuOpen = true }
+    func menuDidClose(_ menu: NSMenu) { isMenuOpen = false }
+
+    func menuNeedsUpdate(_ menu: NSMenu) {
+        buildMenu(menu)
+    }
+
+    /// Rebuilds the open menu after a control in it changed something. Deferred, so the clicked control finishes
+    /// handling its event before it is removed.
+    private func rebuildOpenMenu() {
+        RunLoop.main.perform(inModes: [.common]) { [weak self] in
+            guard let self, self.isMenuOpen, let menu = self.statusItem.menu else { return }
+            self.buildMenu(menu)
+        }
+    }
+
+    private func buildMenu(_ menu: NSMenu) {
+        menu.removeAllItems()
+        menu.addItem(MenuLayout.item(headerView()))
+        menu.addItem(MenuLayout.item(SectionLabel("⌘⇥ Switcher")))
+        menu.addItem(MenuLayout.item(switcherCard()))
+        menu.addItem(MenuLayout.item(SectionLabel("Dock")))
+        menu.addItem(MenuLayout.item(dockCard()))
+        menu.addItem(MenuLayout.item(SectionLabel("Blur")))
+        menu.addItem(MenuLayout.item(blurCard()))
+        if let permissions = permissionsRow() {
+            menu.addItem(.separator())
+            menu.addItem(MenuLayout.item(permissions))
+        }
+        menu.addItem(.separator())
+        menu.addItem(MenuLayout.item(footerRow()))
+        // Not shown; keeps ⌘Q working while the menu is open.
+        let quit = NSMenuItem(title: "Quit AppSwitcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        quit.isHidden = true
+        quit.allowsKeyEquivalentWhenHidden = true
+        menu.addItem(quit)
+    }
+
+    private func headerView() -> MenuHeaderView {
+        let installed = eventTap.isInstalled
+        let detail = !installed ? "Waiting for Accessibility access"
+            : eventTap.isEnabled ? "Handling ⌘⇥" : "⌘⇥ opens the built-in switcher"
+        return MenuHeaderView(title: "AppSwitcher", detail: detail, isActive: installed && eventTap.isEnabled)
+    }
+
+    private func switcherCard() -> Card {
+        let enabled = toggleRow("command", .systemBlue, "⌘⇥ Switcher",
+                                on: "Only apps with windows", off: "Built-in switcher", isOn: eventTap.isEnabled) {
+            $0.toggleEnabled()
+        }
+        let eachWindow = toggleRow("macwindow.on.rectangle", .systemIndigo, "Each Window Separately",
+                                   on: "Every window is its own entry", off: "One entry per app",
+                                   isOn: controller.showsEachWindow) { $0.toggleEachWindow() }
+        let windowless = toggleRow("app.dashed", .systemGray, "Apps Without Windows",
+                                   on: "Shown faded; opens a new window", off: "Left out",
+                                   isOn: controller.showsAppsWithoutWindows) { $0.toggleShowWindowless() }
+        let previews = toggleRow("photo.on.rectangle", .systemPurple, "Window Previews",
+                                 on: "Snapshot of each front window", off: "App icons",
+                                 isOn: controller.showsPreviews) { $0.toggleSwitcherPreviews() }
+        let showsPreviews = controller.showsPreviews
+        return Card(rows: [enabled, eachWindow, windowless, previews], sections: [
+            .init(title: "Selected Preview", chips: chips(Self.switcherPreviewSizes, key: Self.switcherPreviewWidthKey,
+                                                         color: .systemPurple), isEnabled: showsPreviews),
+            .init(title: "Other Previews", chips: chips(Self.othersScales, key: Self.switcherOthersScaleKey,
+                                                       color: .systemPurple), isEnabled: showsPreviews),
+            .init(title: "Apps per Row", chips: chips(Self.appsPerRowChoices, key: Self.appsPerRowKey, color: .systemBlue)),
+        ])
+    }
+
+    private func dockCard() -> Card {
+        let previews = toggleRow("dock.rectangle", .systemBlue, "Dock Previews",
+                                 on: "Windows of the app under the pointer", off: "Off",
+                                 isOn: dockPreview.isEnabled) { $0.toggleDockPreviews() }
+        return Card(rows: [previews], sections: [
+            .init(title: "Preview Size", chips: chips(Self.dockPreviewSizes, key: Self.dockPreviewWidthKey, color: .systemBlue),
+                  isEnabled: dockPreview.isEnabled),
+        ])
+    }
+
+    private func blurCard() -> Card {
+        let isOnHere = WindowScanner.activeSpace().map(blur.enabledSpaces.contains) == true
+        let background = toggleRow("drop.halffull", .systemTeal, "Blur Background",
+                                   on: "Behind the front app, this desktop · ⌘⌘B",
+                                   off: "Off on this desktop · ⌘⌘B", isOn: isOnHere) { $0.toggleBlur() }
+        let switcher = toggleRow("rectangle.on.rectangle", .systemTeal, "Blur Behind ⌘⇥ Switcher",
+                                 on: "While the switcher is open", off: "Off", isOn: controller.blursApps) {
+            $0.toggleSwitcherBlur()
+        }
+        let color = [("Color", false), ("Grayscale", true)].map { title, grayscale in
+            let chip = Chip(title: title, color: .systemTeal, isSelected: blur.isGrayscale == grayscale,
+                            accessibilityLabel: title)
+            chip.onClick = { [weak self] in
+                guard let self, self.blur.isGrayscale != grayscale else { return }
+                self.toggleGrayscale()
+                self.rebuildOpenMenu()
+            }
+            return chip
+        }
+        return Card(rows: [background, switcher], sections: [
+            .init(title: "Amount", control: blurSliderView()),
+            .init(title: "Blurred Apps", chips: color),
+        ])
+    }
+
+    /// Shown while Accessibility or Screen Recording access is missing.
+    private func permissionsRow() -> FooterRow? {
+        var buttons: [PillButton] = []
+        if !eventTap.isInstalled {
+            let button = PillButton(title: "Accessibility…", symbol: "exclamationmark.triangle.fill")
+            button.onClick = { [weak self] in self?.closeMenu { self?.openAccessibilitySettings() } }
+            buttons.append(button)
+        }
+        if (dockPreview.isEnabled || controller.showsPreviews) && !CGPreflightScreenCaptureAccess() {
+            let button = PillButton(title: "Screen Recording…", symbol: "record.circle")
+            button.onClick = { [weak self] in self?.closeMenu { self?.openScreenRecordingSettings() } }
+            buttons.append(button)
+        }
+        return buttons.isEmpty ? nil : FooterRow(toggle: nil, buttons: buttons)
+    }
+
+    private func footerRow() -> FooterRow {
+        let login = SwitchButton(title: "Launch at Login", isOn: SMAppService.mainApp.status == .enabled)
+        login.onClick = { [weak self] in
+            self?.toggleLaunchAtLogin()
+            self?.rebuildOpenMenu()
+        }
+        let quit = PillButton(title: "Quit", symbol: "power")
+        quit.onClick = { NSApp.terminate(nil) }
+        return FooterRow(toggle: login, buttons: [quit])
+    }
+
+    /// A switch row whose subtitle says what on or off means; `toggle` runs on click, then the menu is rebuilt.
+    private func toggleRow(_ symbol: String, _ color: NSColor, _ title: String, on: String, off: String, isOn: Bool,
+                           toggle: @escaping (AppDelegate) -> Void) -> ToggleRow {
+        let row = ToggleRow(symbol: symbol, color: color, title: title, subtitle: isOn ? on : off, isOn: isOn)
+        row.onClick = { [weak self] in
+            guard let self else { return }
+            toggle(self)
+            self.rebuildOpenMenu()
+        }
+        return row
+    }
+
+    /// Chips choosing one value for `key`.
+    private func chips(_ options: [(String, Double)], key: String, color: NSColor) -> [Chip] {
+        let current = UserDefaults.standard.double(forKey: key)
+        return options.map { title, value in
+            let chip = Chip(title: title, color: color, isSelected: current == value, accessibilityLabel: title)
+            chip.onClick = { [weak self] in
+                UserDefaults.standard.set(value, forKey: key)
+                self?.applySizeSettings()
+                self?.rebuildOpenMenu()
+            }
+            return chip
+        }
+    }
+
+    /// Closes the menu, then runs `action` (e.g. one that shows another app).
+    private func closeMenu(then action: @escaping () -> Void) {
+        statusItem.menu?.cancelTracking()
+        DispatchQueue.main.async(execute: action)
+    }
+
+    /// Slider for the blur amount, with less and more blur at its ends; sets both blurs. Changes apply while dragging.
+    private func blurSliderView() -> NSView {
+        let view = NSView(frame: NSRect(x: 0, y: 0, width: 280, height: Chip.height))
         let slider = NSSlider(value: blur.radius, minValue: BackgroundBlur.radiusRange.lowerBound,
                               maxValue: BackgroundBlur.radiusRange.upperBound, target: self, action: #selector(blurRadiusChanged(_:)))
         slider.isContinuous = true
         slider.controlSize = .small
-        slider.frame = NSRect(x: 36, y: 3, width: view.frame.width - 36 - 16, height: 20)
+        let low = NSImageView(image: NSImage(systemSymbolName: "circle", accessibilityDescription: "Less blur")!)
+        let high = NSImageView(image: NSImage(systemSymbolName: "circle.dotted.and.circle", accessibilityDescription: "More blur")!)
+        for end in [low, high] {
+            end.symbolConfiguration = .init(pointSize: 11, weight: .medium)
+            end.contentTintColor = .secondaryLabelColor
+        }
+        let endWidth: CGFloat = 16
+        low.frame = NSRect(x: 0, y: 3, width: endWidth, height: 16)
+        high.frame = NSRect(x: view.frame.width - endWidth, y: 3, width: endWidth, height: 16)
+        high.autoresizingMask = [.minXMargin]
+        slider.frame = NSRect(x: endWidth + 6, y: 1, width: view.frame.width - 2 * endWidth - 12, height: 20)
         slider.autoresizingMask = [.width]
-        view.autoresizingMask = [.width]
-        view.addSubview(slider)
+        [low, slider, high].forEach(view.addSubview)
         blurSlider = slider
-        let item = NSMenuItem()
-        item.view = view
-        return item
+        return view
     }
 
     @objc private func blurRadiusChanged(_ sender: NSSlider) {
@@ -277,12 +358,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         if let space = WindowScanner.activeSpace(), !blur.enabledSpaces.contains(space) { toggleBlur() }
     }
 
-    @objc private func toggleBlurDesktop() {
-        blur.blursDesktop.toggle()
-        controller.blur.blursDesktop = blur.blursDesktop
-        UserDefaults.standard.set(blur.blursDesktop, forKey: Self.blurDesktopKey)
-    }
-
     @objc private func toggleGrayscale() {
         blur.isGrayscale.toggle()
         controller.blur.isGrayscale = blur.isGrayscale
@@ -294,19 +369,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         UserDefaults.standard.set(controller.blursApps, forKey: Self.switcherBlurKey)
     }
 
-    /// Turns Blur Background Apps on or off for the current desktop.
+    /// Turns Blur Background on or off for the current desktop.
     @objc private func toggleBlur() {
         guard let space = WindowScanner.activeSpace() else { return }
         if blur.enabledSpaces.contains(space) { blur.enabledSpaces.remove(space) } else { blur.enabledSpaces.insert(space) }
         // Desktops that no longer exist are dropped.
         let existing = Set(WindowScanner.allSpaces())
         UserDefaults.standard.set(blur.enabledSpaces.filter(existing.contains).sorted(), forKey: Self.blurSpacesKey)
-    }
-
-    @objc private func chooseSetting(_ sender: NSMenuItem) {
-        guard let choice = sender.representedObject as? SettingChoice else { return }
-        UserDefaults.standard.set(choice.value, forKey: choice.key)
-        choice.apply(choice.value)
     }
 
     private func updateStatusIcon() {
@@ -354,31 +423,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     @objc private func openScreenRecordingSettings() {
         NSWorkspace.shared.open(URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture")!)
-    }
-
-    func menuWillOpen(_ menu: NSMenu) { isMenuOpen = true }
-    func menuDidClose(_ menu: NSMenu) { isMenuOpen = false }
-
-    func menuNeedsUpdate(_ menu: NSMenu) {
-        showWindowlessItem.state = controller.showsAppsWithoutWindows ? .on : .off
-        switcherPreviewsItem.state = controller.showsPreviews ? .on : .off
-        eachWindowItem.state = controller.showsEachWindow ? .on : .off
-        blurItem.state = WindowScanner.activeSpace().map(blur.enabledSpaces.contains) == true ? .on : .off
-        switcherBlurItem.state = controller.blursApps ? .on : .off
-        grayscaleItem.state = blur.isGrayscale ? .on : .off
-        blurDesktopItem.state = blur.blursDesktop ? .on : .off
-        for item in choiceItems {
-            guard let choice = item.representedObject as? SettingChoice else { continue }
-            item.state = UserDefaults.standard.double(forKey: choice.key) == choice.value ? .on : .off
-        }
-        dockPreviewsItem.state = dockPreview.isEnabled ? .on : .off
-        screenRecordingItem.isHidden = !(dockPreview.isEnabled || controller.showsPreviews) || CGPreflightScreenCaptureAccess()
-        let installed = eventTap.isInstalled
-        enabledItem.state = eventTap.isEnabled ? .on : .off
-        statusLine.title = !installed ? "Waiting for Accessibility access"
-            : eventTap.isEnabled ? "Handling ⌘⇥" : "⌘⇥ opens the built-in switcher"
-        accessibilityItem.isHidden = installed
-        loginItem.state = SMAppService.mainApp.status == .enabled ? .on : .off
     }
 
     @objc private func openAccessibilitySettings() {

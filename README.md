@@ -11,7 +11,7 @@ An app counts as having a window if it has one on any Space (including other des
 ./build.sh --install  # also copies it to /Applications and launches it
 ```
 
-Grant Accessibility access when asked (System Settings › Privacy & Security › Accessibility). Until then, ⌘⇥ keeps opening the built-in switcher. The menu-bar menu turns ⌘⇥ Switcher and Dock Previews on and off separately. Launch at Login is there too, or from the command line: `/Applications/AppSwitcher.app/Contents/MacOS/AppSwitcher --launch-at-login on|off`.
+Grant Accessibility access when asked (System Settings › Privacy & Security › Accessibility). Until then, ⌘⇥ keeps opening the built-in switcher. The menu-bar menu has a status card on top, then a card each for the ⌘⇥ switcher, the Dock and the blur: switch rows with a round icon that fills in when on, and chips for sizes. Clicking them does not close the menu. Launch at Login is at the bottom, or from the command line: `/Applications/AppSwitcher.app/Contents/MacOS/AppSwitcher --launch-at-login on|off`.
 
 ## Keys
 
@@ -25,27 +25,27 @@ Same as the built-in switcher:
 
 ## Each window separately
 
-With Show Each Window Separately (menu-bar menu, under ⌘⇥ Switcher, on by default) on, every window is its own entry, named by its app and title, most recently focused first; switching to one brings that window to the front, switching Space and restoring it if minimized. Window focus is seen when an app activates and when the switcher opens, so windows changed within an app (⌘`, a click) move up only then. Q quits the window's app, removing all its windows.
+With Each Window Separately (menu-bar menu, ⌘⇥ Switcher card, on by default) on, every window is its own entry, named by its app and title, most recently focused first; switching to one brings that window to the front, switching Space and restoring it if minimized. Window focus is seen when an app activates and when the switcher opens, so windows changed within an app (⌘`, a click) move up only then. Q quits the window's app, removing all its windows.
 
 ## Apps without windows
 
-With Show Apps Without Windows (menu-bar menu) on, they are listed too, faded, in the same most-recently-used order. Switching to one opens a new window, as clicking its Dock icon does.
+With Apps Without Windows (menu-bar menu, ⌘⇥ Switcher card) on, they are listed too, faded, in the same most-recently-used order. Switching to one opens a new window, as clicking its Dock icon does.
 
 ## Window previews
 
-With Show Window Previews (menu-bar menu, under ⌘⇥ Switcher) on, each app is shown as a snapshot of its front window with its icon in the corner. Selected Preview Size and Other Previews Size (same menu) set the sizes of the selected app and the rest. Snapshots need Screen Recording access. Apps whose windows are all minimized or hidden show their last snapshot, or their icon if none was taken yet.
+With Window Previews (menu-bar menu, ⌘⇥ Switcher card) on, each app is shown as a snapshot of its front window with its icon in the corner. Selected Preview and Other Previews (chips in the same card) set the sizes of the selected app and the rest. Snapshots need Screen Recording access. Apps whose windows are all minimized or hidden show their last snapshot, or their icon if none was taken yet.
 
-Icons are the size of the built-in switcher's icons (128 pt); apps wrap onto more rows instead of getting smaller, and also past the number set in Apps per Row (same menu). Previews of apps that are not selected are always the Other Previews Size share of the selected one; when the previews do not fit in 90% of the screen at the set size, all of them get smaller together.
+Icons are the size of the built-in switcher's icons (128 pt); apps wrap onto more rows instead of getting smaller, and also past the number set in Apps per Row (same card). Previews of apps that are not selected are always the Other Previews share of the selected one; when the previews do not fit in 90% of the screen at the set size, all of them get smaller together.
 
 ## Background blur
 
-With Blur All Apps (menu-bar menu, under ⌘⇥ Switcher, on by default) on, the windows of all apps behind the switcher are blurred while it is open.
+With Blur Behind ⌘⇥ Switcher (menu-bar menu, Blur card, on by default) on, the windows of all apps and the desktop behind the switcher are blurred while it is open.
 
-With Blur Background Apps on This Desktop (menu-bar menu) on, the windows of every app except the frontmost one are blurred; the frontmost app's windows that are in front of all others stay sharp. The slider below it sets the amount of blur, and Grayscale (below the slider) also removes the color of the blurred windows, for both. It is turned on and off for each desktop (Space) separately; tapping ⌘, then holding it again and pressing B (⌘⌘B), in any app, turns it on and off for the current desktop; a single ⌘B still reaches the app (Bold, Show Bookmarks). ⌘⌘+ and ⌘⌘- (tap ⌘, then hold it again and press + or -, main keyboard or keypad) increase and decrease the blur amount (pressed twice quickly: sets it to the maximum or minimum), and turn the blur on for the current desktop if it is off. Full-screen windows are not blurred, and nothing is blurred while Mission Control, App Exposé or Show Desktop is showing. Neither blur covers the menu bar or the Dock, nor the desktop unless Blur Desktop (below Grayscale) is on.
+With Blur Background (menu-bar menu, Blur card) on, the windows of every app except the frontmost one, and the desktop, are blurred; the frontmost app's windows that are in front of all others stay sharp. The Amount slider sets the amount of blur, and the Grayscale chip also removes the color of the blurred windows, for both. It is turned on and off for each desktop (Space) separately; tapping ⌘, then holding it again and pressing B (⌘⌘B), in any app, turns it on and off for the current desktop; a single ⌘B still reaches the app (Bold, Show Bookmarks). ⌘⌘+ and ⌘⌘- (tap ⌘, then hold it again and press + or -, main keyboard or keypad) increase and decrease the blur amount (pressed twice quickly: sets it to the maximum or minimum), and turn the blur on for the current desktop if it is off. Full-screen windows are not blurred, and nothing is blurred while Mission Control, App Exposé or Show Desktop is showing. Neither blur covers the menu bar or the Dock.
 
 ## Dock previews
 
-With Dock Previews (menu-bar menu, on by default) on, resting the pointer on a running app's Dock icon shows its windows next to the icon: a snapshot of each, its title, and the tabs of windows that have a tab bar (Finder, Terminal, Safari, Firefox, and other apps with standard tabs). Clicking a window brings it to the front, switching Space if needed; clicking a tab selects it first. The close button (the system's red window button) that appears on the window or tab under the pointer closes that window or tab. Resting the pointer on a tab title selects that tab in the app and shows its snapshot, since apps draw only the selected tab; when the preview closes without a click, each window goes back to the tab it had. Minimized windows are listed after the others and are restored when clicked. Preview Size (under Dock Previews) sets the snapshot size.
+With Dock Previews (menu-bar menu, Dock card, on by default) on, resting the pointer on a running app's Dock icon shows its windows next to the icon: a snapshot of each, its title, and the tabs of windows that have a tab bar (Finder, Terminal, Safari, Firefox, and other apps with standard tabs). Clicking a window brings it to the front, switching Space if needed; clicking a tab selects it first. The close button (the system's red window button) that appears on the window or tab under the pointer closes that window or tab. Resting the pointer on a tab title selects that tab in the app and shows its snapshot, since apps draw only the selected tab; when the preview closes without a click, each window goes back to the tab it had. Minimized windows are listed after the others and are restored when clicked. Preview Size (chips in the same card) sets the snapshot size.
 
 Snapshots need Screen Recording access (System Settings › Privacy & Security › Screen Recording), asked for when previews are first turned on; without it, previews show the app icon in place of each snapshot. Minimized windows and windows of a hidden app show their last snapshot, or the app icon if none was taken yet.
 
@@ -56,22 +56,21 @@ All settings are in the menu-bar menu.
 | Setting | Default |
 |---|---|
 | **⌘⇥ Switcher** | On |
-| Show Each Window Separately | On |
-| Show Apps Without Windows | Off |
-| Blur All Apps | On |
-| Show Window Previews | Off |
-| Selected Preview Size | Medium (320 pt) |
-| Other Previews Size | 60% of Selected |
-| Apps per Row | As Many as Fit |
+| Each Window Separately | On |
+| Apps Without Windows | Off |
+| Window Previews | Off |
+| Selected Preview | M (320 pt) |
+| Other Previews | 60% |
+| Apps per Row | Fit |
 | **Dock Previews** | On |
-| Preview Size | Medium (220 pt) |
-| **Blur Background Apps on This Desktop** | Off on every desktop |
-| Blur amount (slider) | 20 |
-| Grayscale | Off |
-| Blur Desktop | Off |
+| Preview Size | M (220 pt) |
+| **Blur Background** | Off on every desktop |
+| Blur Behind ⌘⇥ Switcher | On |
+| Amount (slider) | 20 |
+| Blurred Apps | Color |
 | Launch at Login | Off |
 
-The blur amount, Grayscale, and Blur Desktop apply to both blurs.
+The amount and Grayscale apply to both blurs.
 
 ## Limitations
 
