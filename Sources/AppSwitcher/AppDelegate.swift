@@ -50,8 +50,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// Time between two presses of + or - that sets the blur amount to its maximum or minimum.
     private static let blurDoublePressInterval: TimeInterval = 0.3
     private weak var blurSlider: NSSlider?
-    /// ⌘⌘B, ⌘⌘+, ⌘⌘- and ⌥⇥ are ignored while the menu is open.
-    private var isMenuOpen = false
+    /// ⌘⌘B, ⌘⌘+, ⌘⌘- and ⌥⇥ are ignored while the menu is open. Derived from the menu being attached to the status
+    /// item, which happens only for the length of the click that shows it, so no flag can be left set.
+    private var isMenuOpen: Bool { statusItem.menu != nil }
     /// Width to height of preview snapshots.
     private static let previewAspect = 0.625
     private static let switcherPreviewSizes: [(String, Double)] = [("S", 240), ("M", 320), ("L", 400), ("XL", 480)]
@@ -170,8 +171,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     // MARK: - Menu
 
-    func menuWillOpen(_ menu: NSMenu) { isMenuOpen = true }
-    func menuDidClose(_ menu: NSMenu) { isMenuOpen = false }
+    /// Also detached after the click that showed it returns.
+    func menuDidClose(_ menu: NSMenu) { statusItem.menu = nil }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         buildMenu(menu)
@@ -181,7 +182,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     /// handling its event before it is removed.
     private func rebuildOpenMenu() {
         RunLoop.main.perform(inModes: [.common]) { [weak self] in
-            guard let self, self.isMenuOpen, self.statusItem.menu === self.settingsMenu else { return }
+            guard let self, self.isMenuOpen else { return }
             self.buildMenu(self.settingsMenu)
         }
     }
