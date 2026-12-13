@@ -13,7 +13,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private var statusItem: NSStatusItem!
     /// Left click on the status item: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
     private let browser = AppBrowserPanel()
-    /// ⌥⇥, anywhere, opens and closes `browser`.
+    /// ⌥⇥, anywhere, opens `browser`, then each press selects the next entry; releasing ⌥ leaves it open.
     private var browserHotKey: HotKey?
     /// Right click (or ⌃-click) on the status item: the settings.
     private let settingsMenu = NSMenu()
@@ -92,7 +92,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         setUpStatusItem()
         browserHotKey = HotKey(keyCode: kVK_Tab, modifiers: optionKey) { [weak self] in
             guard let self, !self.isMenuOpen else { return }
-            self.toggleBrowser()
+            if self.browser.isVisible { self.browser.selectNextEntry() } else { self.showBrowser() }
         }
         let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         log.info("Accessibility trusted: \(trusted)")
@@ -166,10 +166,6 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
 
     private func showBrowser() {
         browser.show(entries: controller.currentEntries())
-    }
-
-    private func toggleBrowser() {
-        if browser.isVisible { browser.dismiss() } else { showBrowser() }
     }
 
     // MARK: - Menu
