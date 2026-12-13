@@ -125,7 +125,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         }
         settingsMenu.delegate = self
         settingsMenu.autoenablesItems = false
-        browser.onChoose = { [weak self] in self?.controller.open($0) }
+        browser.onChoose = { [weak self] entry, tab in
+            if let tab, let window = entry.window {
+                AppWindows.focus(window, of: entry.app, tab: tab)
+            } else {
+                self?.controller.open(entry)
+            }
+        }
         updateStatusIcon()
     }
 
