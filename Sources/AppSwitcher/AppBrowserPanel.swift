@@ -1,7 +1,7 @@
 import AppKit
 
 /// Scrollable list of what the ⌘⇥ switcher lists, centered on the screen with the pointer; opened by clicking the
-/// menu-bar icon or with ⌥⇥, which, pressed again, steps through the entries. With Each Window Separately on, the windows of an app with more than one are listed
+/// menu-bar icon or with ⌥⇥, which, pressed again, steps through the apps, windows and tabs. With Each Window Separately on, the windows of an app with more than one are listed
 /// under it, and the tabs of windows that have a tab bar under their window; tabs are looked up after the panel
 /// opens, as they take the slowest Accessibility calls. Typing filters the list by app name, window title and tab
 /// title. ↑ / ↓ move, Return or Tab switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
@@ -362,10 +362,9 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
         select(index)
     }
 
-    /// Selects the next app or window, skipping app rows above their windows and tabs, as ⌘⇥ steps through its
-    /// entries; after the last, the first.
+    /// Selects the next app, window or tab, skipping app rows above their windows; after the last, the first.
     func selectNextEntry() {
-        let entries = rows.indices.filter { rows[$0].entry != nil && rows[$0].kind != .appHeader && rows[$0].tab == nil }
+        let entries = rows.indices.filter { rows[$0].entry != nil && rows[$0].kind != .appHeader }
         guard !entries.isEmpty else { return }
         let next = entries.first { $0 > selected } ?? entries[0]
         keyboardMouseLocation = NSEvent.mouseLocation
