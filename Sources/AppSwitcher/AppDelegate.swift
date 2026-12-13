@@ -15,6 +15,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let browser = AppBrowserPanel()
     /// ⌥⇥, anywhere, opens `browser`, then each press selects the next entry; releasing ⌥ leaves it open.
     private var browserHotKey: HotKey?
+    /// Steps the browser down while ⌥⇥ is held, as a held ↓ does; Carbon hot keys do not auto-repeat.
+    private var browserRepeat: Timer?
     /// Right click (or ⌃-click) on the status item: the settings.
     private let settingsMenu = NSMenu()
     private var retryTimer: Timer?
@@ -91,9 +93,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         eventTap.isEnabled = UserDefaults.standard.bool(forKey: Self.enabledKey)
         tracker.start()
         setUpStatusItem()
-        browserHotKey = HotKey(keyCode: kVK_Tab, modifiers: optionKey) { [weak self] in
+        browserHotKey = HotKey(keyCode: kVK_Tab, modifiers: optionKey, onRelease: { [weak self] in
+            self?.stopBrowserRepeat()
+        }) { [weak self] in
             guard let self, !self.isMenuOpen else { return }
             if self.browser.isVisible { self.browser.selectNextEntry() } else { self.showBrowser() }
+            self.startBrowserRepeat()
         }
         let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         log.info("Accessibility trusted: \(trusted)")
@@ -367,6 +372,25 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         controller.blur.radius = radius
         blurSlider?.doubleValue = radius
         UserDefaults.standard.set(radius, forKey: Self.blurRadiusKey)
+    }
+
+    /// After the system's key-repeat delay, moves the browser selection down at the key-repeat rate until ⌥⇥ is
+    /// released or the browser closes.
+    private func startBrowserRepeat() {
+        stopBrowserRepeat()
+        browserRepeat = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatDelay, repeats: false) { [weak self] _ in
+            guard let self else { return }
+            self.browserRepeat = Timer.scheduledTimer(withTimeInterval: NSEvent.keyRepeatInterval, repeats: true) { [weak self] _ in
+                guard let self else { return }
+                guard self.browser.isVisible else { return self.stopBrowserRepeat() }
+                self.browser.moveSelection(1)
+            }
+        }
+    }
+
+    private func stopBrowserRepeat() {
+        browserRepeat?.invalidate()
+        browserRepeat = nil
     }
 
     private func registerBlurHotKeys() {

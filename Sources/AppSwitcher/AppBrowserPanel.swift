@@ -1,10 +1,10 @@
 import AppKit
 
 /// Scrollable list of what the ⌘⇥ switcher lists, centered on the screen with the pointer; opened by clicking the
-/// menu-bar icon or with ⌥⇥, which, pressed again, steps through the apps, windows and tabs. With Each Window Separately on, the windows of an app with more than one are listed
+/// menu-bar icon or with ⌥⇥, which, pressed again, steps through the apps, windows and tabs; ⌃⇥ steps back. With Each Window Separately on, the windows of an app with more than one are listed
 /// under it, and the tabs of windows that have a tab bar under their window; tabs are looked up after the panel
 /// opens, as they take the slowest Accessibility calls. Typing filters the list by app name, window title and tab
-/// title. ↑ / ↓ move, Return or Tab switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
+/// title. ↑ / ↓ move, wrapping past either end, Return or Tab switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
 final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     /// Called with the chosen entry, and the tab of its window to select, after the panel has closed.
     var onChoose: ((SwitcherEntry, TabInfo?) -> Void)?
@@ -199,6 +199,13 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
         dismiss()
     }
 
+    /// ⌃⇥, with or without ⌥, steps back as ⌥⇥ steps forward. ⌃ key events come here before the search field.
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard event.keyCode == 48, event.modifierFlags.contains(.control) else { return super.performKeyEquivalent(with: event) }
+        selectNextEntry(backward: true)
+        return true
+    }
+
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
         case 53: cancel()
@@ -363,20 +370,24 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     }
 
     /// Selects the next app, window or tab, skipping app rows above their windows; after the last, the first.
-    func selectNextEntry() {
+    /// `backward` selects the previous one instead; before the first, the last.
+    func selectNextEntry(backward: Bool = false) {
         let entries = rows.indices.filter { rows[$0].entry != nil && rows[$0].kind != .appHeader }
-        guard !entries.isEmpty else { return }
-        let next = entries.first { $0 > selected } ?? entries[0]
+        guard let first = entries.first, let last = entries.last else { return }
+        let next = backward ? entries.last { $0 < selected } ?? last : entries.first { $0 > selected } ?? first
         keyboardMouseLocation = NSEvent.mouseLocation
         select(next)
         rows[next].scrollToVisible(rows[next].bounds.insetBy(dx: 0, dy: -Self.padding))
     }
 
-    private func moveSelection(_ delta: Int) {
+    /// ↓ for 1, ↑ for -1; also called for each repeat of a held ⌥⇥.
+    func moveSelection(_ delta: Int) {
         let choosable = rows.indices.filter { rows[$0].entry != nil }
         guard !choosable.isEmpty else { return }
         let position = choosable.firstIndex(of: selected)
-        let next = position.map { min(max($0 + delta, 0), choosable.count - 1) } ?? (delta > 0 ? 0 : choosable.count - 1)
+        // Past the last row comes the first again, and the other way round.
+        let next = position.map { ($0 + delta % choosable.count + choosable.count) % choosable.count }
+            ?? (delta > 0 ? 0 : choosable.count - 1)
         keyboardMouseLocation = NSEvent.mouseLocation
         select(choosable[next])
         rows[selected].scrollToVisible(rows[selected].bounds.insetBy(dx: 0, dy: -Self.padding))
