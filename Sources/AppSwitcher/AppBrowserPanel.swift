@@ -4,7 +4,7 @@ import AppKit
 /// menu-bar icon or with ⌥⇥, which, pressed again, steps through the entries. With Each Window Separately on, the windows of an app with more than one are listed
 /// under it, and the tabs of windows that have a tab bar under their window; tabs are looked up after the panel
 /// opens, as they take the slowest Accessibility calls. Typing filters the list by app name, window title and tab
-/// title. ↑ / ↓ move, Return switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
+/// title. ↑ / ↓ move, Return or Tab switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
 final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     /// Called with the chosen entry, and the tab of its window to select, after the panel has closed.
     var onChoose: ((SwitcherEntry, TabInfo?) -> Void)?
@@ -202,7 +202,7 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     override func keyDown(with event: NSEvent) {
         switch Int(event.keyCode) {
         case 53: cancel()
-        case 36, 76: if selected >= 0 { choose(selected) } // Return, Enter
+        case 36, 76, 48: if selected >= 0 { choose(selected) } // Return, Enter, Tab
         case 125: moveSelection(1) // ↓
         case 126: moveSelection(-1) // ↑
         default: super.keyDown(with: event)
@@ -217,12 +217,13 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
         select(firstChoosable())
     }
 
-    /// ↑ / ↓, Return and Esc typed in the search field act on the list.
+    /// ↑ / ↓, Return, Tab and Esc typed in the search field act on the list.
     func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
         switch selector {
         case #selector(NSResponder.moveDown(_:)): moveSelection(1)
         case #selector(NSResponder.moveUp(_:)): moveSelection(-1)
-        case #selector(NSResponder.insertNewline(_:)): if selected >= 0 { choose(selected) }
+        case #selector(NSResponder.insertNewline(_:)), #selector(NSResponder.insertTab(_:)):
+            if selected >= 0 { choose(selected) }
         case #selector(NSResponder.cancelOperation(_:)): cancel()
         default: return false
         }
