@@ -383,17 +383,24 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
 
 /// One app in the launcher grid: its icon, its name under it and, while it runs, a dot under the name.
 private final class LauncherCell: NSView {
+    private static let iconSide: CGFloat = 52
+
     let url: URL
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
+    /// Shown as AppTray shows the app under the pointer: a faint rounded fill, and the icon rising with its shadow
+    /// spreading.
     var isSelected = false {
         didSet {
+            guard isSelected != oldValue else { return }
             highlight.isHidden = !isSelected
-            nameLabel.textColor = isSelected ? .alternateSelectedControlTextColor : .labelColor
+            lift(isSelected)
         }
     }
 
     private let highlight = NSView()
+    private let iconHost = NSView()
+    private let iconLayer = CALayer()
     private let nameLabel: NSTextField
 
     init(name: String, icon: NSImage, url: URL, running: Bool) {
@@ -402,18 +409,30 @@ private final class LauncherCell: NSView {
         super.init(frame: NSRect(x: 0, y: 0, width: 96, height: 96))
 
         highlight.wantsLayer = true
-        highlight.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
         highlight.layer?.cornerRadius = 10
         highlight.layer?.cornerCurve = .continuous
+        highlight.layer?.borderWidth = 0.5
         highlight.isHidden = true
-        highlight.frame = bounds.insetBy(dx: 3, dy: 3)
+        highlight.frame = bounds.insetBy(dx: 6, dy: 2)
         highlight.autoresizingMask = [.width, .height]
         addSubview(highlight)
+        updateColors()
 
-        let image = NSImageView(image: icon)
-        image.imageScaling = .scaleProportionallyUpOrDown
-        image.frame = NSRect(x: (bounds.width - 52) / 2, y: 10, width: 52, height: 52)
-        addSubview(image)
+        // A layer of its own, centered in an unflipped host, so it scales about its center and +y lifts it.
+        iconHost.wantsLayer = true
+        iconHost.frame = NSRect(x: (bounds.width - Self.iconSide) / 2, y: 10, width: Self.iconSide, height: Self.iconSide)
+        iconLayer.bounds = CGRect(x: 0, y: 0, width: Self.iconSide, height: Self.iconSide)
+        iconLayer.position = CGPoint(x: Self.iconSide / 2, y: Self.iconSide / 2)
+        iconLayer.contents = icon
+        iconLayer.contentsGravity = .resizeAspect
+        iconLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
+        iconLayer.shadowColor = NSColor.black.cgColor
+        // The shape of a macOS app icon, so the shadow needs no offscreen pass over each icon's pixels.
+        iconLayer.shadowPath = CGPath(roundedRect: iconLayer.bounds.insetBy(dx: 5, dy: 5), cornerWidth: 9.5,
+                                      cornerHeight: 9.5, transform: nil)
+        applyLift(false)
+        iconHost.layer?.addSublayer(iconLayer)
+        addSubview(iconHost)
 
         nameLabel.font = .systemFont(ofSize: 11)
         nameLabel.textColor = .labelColor
@@ -438,6 +457,54 @@ private final class LauncherCell: NSView {
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    override func viewDidChangeBackingProperties() {
+        super.viewDidChangeBackingProperties()
+        iconLayer.contentsScale = window?.backingScaleFactor ?? iconLayer.contentsScale
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            highlight.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.08).cgColor
+            highlight.layer?.borderColor = NSColor.white.withAlphaComponent(0.12).cgColor
+        }
+    }
+
+    /// Springs the icon up and its shadow out, or back.
+    private func lift(_ lifted: Bool) {
+        let from = iconLayer.presentation() ?? iconLayer
+        let values: [(String, Any?)] = [
+            ("transform", NSValue(caTransform3D: from.transform)),
+            ("shadowOpacity", from.shadowOpacity),
+            ("shadowRadius", from.shadowRadius),
+            ("shadowOffset", NSValue(size: from.shadowOffset)),
+        ]
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        applyLift(lifted)
+        CATransaction.commit()
+        for (key, fromValue) in values {
+            let spring = CASpringAnimation(perceptualDuration: 0.25, bounce: 0.35)
+            spring.keyPath = key
+            spring.fromValue = fromValue
+            spring.duration = spring.settlingDuration
+            iconLayer.add(spring, forKey: key)
+        }
+    }
+
+    private func applyLift(_ lifted: Bool) {
+        iconLayer.transform = lifted
+            ? CATransform3DScale(CATransform3DMakeTranslation(0, 2, 0), 1.08, 1.08, 1)
+            : CATransform3DIdentity
+        iconLayer.shadowOpacity = lifted ? 0.35 : 0.2
+        iconLayer.shadowRadius = lifted ? 6 : 2.5
+        iconLayer.shadowOffset = CGSize(width: 0, height: lifted ? -4 : -1.5)
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
