@@ -1,7 +1,6 @@
 import AppKit
 
-/// Scrollable list of what the ⌘⇥ switcher lists, centered on the screen with the pointer; opened by clicking the
-/// menu-bar icon or with ⌥⇥, which, pressed again, steps through the apps, windows and tabs; ⌃⇥ steps back. With Each Window Separately on, the windows of an app with more than one are listed
+/// Scrollable list of what the ⌘⇥ switcher lists, centered on the screen with the pointer; opened with ⌥⇥, which, pressed again, steps through the apps, windows and tabs; ⌃⇥ steps back. With Each Window Separately on, the windows of an app with more than one are listed
 /// under it, and the tabs of windows that have a tab bar under their window; tabs are looked up after the panel
 /// opens, as they take the slowest Accessibility calls. Typing filters the list by app name, window title and tab
 /// title. ↑ / ↓ move, wrapping past either end, Return or Tab switches, Esc clears the search or, with it empty, closes, as does a click elsewhere.
@@ -90,22 +89,26 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
         scrollView.autoresizingMask = [.width, .height]
         container.addSubview(scrollView)
 
+        contentView = Self.background(around: container, cornerRadius: Self.cornerRadius)
+    }
+
+    /// Glass (or, before macOS 26, a HUD material) with rounded corners behind `container`.
+    static func background(around container: NSView, cornerRadius: CGFloat) -> NSView {
         if #available(macOS 26.0, *) {
             let glass = NSGlassEffectView()
             glass.style = .regular
-            glass.cornerRadius = Self.cornerRadius
+            glass.cornerRadius = cornerRadius
             glass.contentView = container
-            contentView = glass
-        } else {
-            let background = NSVisualEffectView()
-            background.material = .hudWindow
-            background.blendingMode = .behindWindow
-            background.state = .active
-            background.maskImage = SwitcherPanel.roundedMask(radius: Self.cornerRadius)
-            container.frame = background.bounds
-            background.addSubview(container)
-            contentView = background
+            return glass
         }
+        let background = NSVisualEffectView()
+        background.material = .hudWindow
+        background.blendingMode = .behindWindow
+        background.state = .active
+        background.maskImage = SwitcherPanel.roundedMask(radius: cornerRadius)
+        container.frame = background.bounds
+        background.addSubview(container)
+        return background
     }
 
     override var canBecomeKey: Bool { true }
@@ -409,7 +412,7 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
     }
 }
 
-private final class FlippedView: NSView {
+final class FlippedView: NSView {
     override var isFlipped: Bool { true }
 }
 

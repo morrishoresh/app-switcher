@@ -31,6 +31,7 @@ final class AppTracker {
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }
             self?.moveToFront(app.processIdentifier)
             self?.recordFocusedWindow(of: app.processIdentifier)
+            AppUsage.record(app)
         }
         center.addObserver(forName: NSWorkspace.didTerminateApplicationNotification, object: nil, queue: .main) { [weak self] note in
             guard let app = note.userInfo?[NSWorkspace.applicationUserInfoKey] as? NSRunningApplication else { return }

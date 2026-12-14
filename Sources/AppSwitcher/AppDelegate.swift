@@ -11,8 +11,10 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var eventTap = EventTap(controller: controller)
     private let dockPreview = DockPreviewController()
     private var statusItem: NSStatusItem!
-    /// Left click on the status item: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
+    /// ⌥⇥: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
     private let browser = AppBrowserPanel()
+    /// Left click on the status item: a panel that opens an installed application.
+    private let launcher = LauncherPanel()
     /// ⌥⇥, anywhere, opens `browser`, then each press selects the next entry; releasing ⌥ leaves it open.
     private var browserHotKey: HotKey?
     /// Steps the browser down while ⌥⇥ is held, as a held ↓ does; Carbon hot keys do not auto-repeat.
@@ -147,14 +149,16 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         let isSettings = event?.type == .rightMouseDown || event?.modifierFlags.contains(.control) == true
         guard isSettings else {
             // The click that closed the panel, by taking key from it, does not reopen it.
-            if browser.isVisible {
+            if launcher.isVisible {
+                launcher.dismiss()
+            } else if Date().timeIntervalSince(launcher.closedAt) > 0.3 {
                 browser.dismiss()
-            } else if Date().timeIntervalSince(browser.closedAt) > 0.3 {
-                showBrowser()
+                launcher.show()
             }
             return
         }
         browser.dismiss()
+        launcher.dismiss()
         statusItem.menu = settingsMenu
         sender.performClick(nil)
         statusItem.menu = nil
