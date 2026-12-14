@@ -16,8 +16,10 @@ final class DockPreviewPanel: NSPanel {
     private static let dockGap: CGFloat = 6
     private static let cornerRadius: CGFloat = 16
 
-    private let background = NSVisualEffectView()
+    /// Holds the header and cards, inside the glass (or, before macOS 26, the HUD material).
+    private let container = NSView()
     private let header = NSTextField(labelWithString: "")
+    private let headerIcon = NSImageView()
     private var cards: [CardView] = []
     private var windowIDs: [CGWindowID] = []
     /// Frame of the icon the panel is placed beside.
@@ -34,16 +36,16 @@ final class DockPreviewPanel: NSPanel {
         animationBehavior = .none
         collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .transient, .ignoresCycle]
 
-        background.material = .hudWindow
-        background.blendingMode = .behindWindow
-        background.state = .active
-        background.maskImage = SwitcherPanel.roundedMask(radius: Self.cornerRadius)
-        contentView = background
+        container.autoresizingMask = [.width, .height]
+        contentView = AppBrowserPanel.background(around: container, cornerRadius: Self.cornerRadius)
 
         header.font = .systemFont(ofSize: 12, weight: .semibold)
-        header.textColor = .secondaryLabelColor
+        header.textColor = .labelColor
         header.lineBreakMode = .byTruncatingTail
-        background.addSubview(header)
+        headerIcon.imageScaling = .scaleProportionallyUpOrDown
+        headerIcon.unregisterDraggedTypes()
+        container.addSubview(headerIcon)
+        container.addSubview(header)
     }
 
     override var canBecomeKey: Bool { false }
@@ -64,7 +66,12 @@ final class DockPreviewPanel: NSPanel {
 
         let appName = app.localizedName ?? ""
         header.stringValue = windows.count > shown.count ? "\(appName) – \(shown.count) of \(windows.count) windows" : appName
-        header.frame = NSRect(x: m + 4, y: size.height - m - Self.headerHeight + 2, width: size.width - 2 * m - 8, height: 16)
+        // The app's icon, then its name.
+        let iconSide: CGFloat = 18
+        headerIcon.image = app.icon
+        headerIcon.frame = NSRect(x: m + 4, y: size.height - m - Self.headerHeight + 3, width: iconSide, height: iconSide)
+        header.frame = NSRect(x: headerIcon.frame.maxX + 6, y: headerIcon.frame.minY + 1,
+                              width: size.width - 2 * m - 14 - iconSide, height: 16)
 
         cards.forEach { $0.removeFromSuperview() }
         cards = shown.enumerated().map { index, window in
@@ -78,7 +85,7 @@ final class DockPreviewPanel: NSPanel {
             card.onTabHover = { [weak self] in self?.onTabHover?(index, $0) }
             card.onClose = { [weak self] in self?.onWindowClose?(index) }
             card.onTabClose = { [weak self] in self?.onTabClose?(index, $0) }
-            background.addSubview(card)
+            container.addSubview(card)
             return card
         }
         windowIDs = shown.map(\.id)
@@ -180,8 +187,11 @@ private final class CardView: HoverView {
     private static let tabHeight: CGFloat = 20
     private static let maxTabRows = 8
     private static let iconSize: CGFloat = 56
+    private static let thumbnailRadius: CGFloat = 8
 
     private let imageView = NSImageView()
+    /// Rounded well behind the snapshot, so letterboxed snapshots and icons waiting for one sit in the same frame.
+    private let well = NSView()
 
     /// Cards share one size: the tallest one sets the height.
     static func size(for windows: [WindowInfo]) -> NSSize {
@@ -204,7 +214,16 @@ private final class CardView: HoverView {
         let thumbnail = DockPreviewPanel.thumbnailSize
         let thumbnailTop = frame.height - p
 
+        well.wantsLayer = true
+        well.layer?.cornerRadius = Self.thumbnailRadius
+        well.layer?.cornerCurve = .continuous
+        well.frame = NSRect(x: p, y: thumbnailTop - thumbnail.height, width: thumbnail.width, height: thumbnail.height)
+        addSubview(well)
+        updateColors()
+
         // Until a snapshot arrives, and for windows that cannot be captured: the app icon, faded.
+        imageView.wantsLayer = true
+        imageView.layer?.cornerCurve = .continuous
         imageView.image = icon
         imageView.alphaValue = 0.5
         imageView.imageScaling = .scaleProportionallyUpOrDown
@@ -256,6 +275,18 @@ private final class CardView: HoverView {
 
     required init?(coder: NSCoder) { fatalError("not used") }
 
+    override func viewDidChangeEffectiveAppearance() {
+        super.viewDidChangeEffectiveAppearance()
+        updateColors()
+    }
+
+    private func updateColors() {
+        effectiveAppearance.performAsCurrentDrawingAppearance {
+            well.layer?.backgroundColor = NSColor.labelColor.withAlphaComponent(0.06).cgColor
+            imageView.layer?.borderColor = NSColor.labelColor.withAlphaComponent(0.15).cgColor
+        }
+    }
+
     func setThumbnail(_ image: CGImage) {
         let thumbnail = DockPreviewPanel.thumbnailSize
         let p = Self.padding
@@ -263,6 +294,10 @@ private final class CardView: HoverView {
         let size = NSSize(width: CGFloat(image.width) * fit, height: CGFloat(image.height) * fit)
         imageView.image = NSImage(cgImage: image, size: size)
         imageView.alphaValue = 1
+        imageView.layer?.cornerRadius = Self.thumbnailRadius
+        imageView.layer?.masksToBounds = true
+        imageView.layer?.borderWidth = 0.5
+        updateColors()
         imageView.frame = NSRect(x: p + (thumbnail.width - size.width) / 2,
                                  y: bounds.height - p - thumbnail.height + (thumbnail.height - size.height) / 2,
                                  width: size.width, height: size.height)
@@ -275,10 +310,14 @@ private final class TabRowView: HoverView {
     init(frame: NSRect, title: String, isSelected: Bool) {
         super.init(frame: frame)
         cornerRadius = 5
-        let marker = NSTextField(labelWithString: isSelected ? "•" : "")
-        marker.font = .systemFont(ofSize: 12, weight: .bold)
-        marker.frame = NSRect(x: 4, y: 2, width: 10, height: 16)
-        addSubview(marker)
+        // The selected tab: an accent dot before its title.
+        if isSelected {
+            let dot = NSView(frame: NSRect(x: 6, y: (frame.height - 6) / 2, width: 6, height: 6))
+            dot.wantsLayer = true
+            dot.layer?.cornerRadius = 3
+            dot.layer?.backgroundColor = NSColor.controlAccentColor.cgColor
+            addSubview(dot)
+        }
         let label = NSTextField(labelWithString: title)
         label.font = .systemFont(ofSize: 11, weight: isSelected ? .semibold : .regular)
         label.textColor = isSelected ? .labelColor : .secondaryLabelColor

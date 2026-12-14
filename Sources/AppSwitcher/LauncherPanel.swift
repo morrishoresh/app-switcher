@@ -13,6 +13,7 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
     private static let headerHeight: CGFloat = 30
     private static let searchHeight: CGFloat = 44
     private static let dividerHeight: CGFloat = 17
+    private static let sectionTitleHeight: CGFloat = 24
     /// Top-left corner the panel was dragged to, kept across launches; without it the panel is centered.
     private static let topLeftKey = "launcherTopLeft"
     private static let cornerRadius: CGFloat = 20
@@ -241,8 +242,18 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
         var y: CGFloat = 0
         var gridRow = 0
         let sections = self.sections().filter { !$0.isEmpty }
+        // Without a search, the most used apps and the rest are each titled.
+        let titles = searchField.stringValue.trimmingCharacters(in: .whitespaces).isEmpty && sections.count > 1
+            ? ["Frequently Used", "All Applications"] : []
         for (index, section) in sections.enumerated() {
-            if index > 0 {
+            if titles.indices.contains(index) {
+                if index > 0 { y += 6 }
+                let title = LauncherSectionTitle(titles[index])
+                title.frame = NSRect(x: Self.padding + 10, y: y, width: Self.width - 2 * Self.padding - 20,
+                                     height: Self.sectionTitleHeight)
+                list.addSubview(title)
+                y += Self.sectionTitleHeight
+            } else if index > 0 {
                 let divider = NSBox()
                 divider.boxType = .separator
                 divider.frame = NSRect(x: Self.padding + 8, y: y + (Self.dividerHeight - 1) / 2,
@@ -383,7 +394,7 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
 
 /// One app in the launcher grid: its icon, its name under it and, while it runs, a dot under the name.
 private final class LauncherCell: NSView {
-    private static let iconSide: CGFloat = 52
+    private static let iconSide: CGFloat = 56
 
     let url: URL
     var onHover: (() -> Void)?
@@ -420,7 +431,7 @@ private final class LauncherCell: NSView {
 
         // A layer of its own, centered in an unflipped host, so it scales about its center and +y lifts it.
         iconHost.wantsLayer = true
-        iconHost.frame = NSRect(x: (bounds.width - Self.iconSide) / 2, y: 10, width: Self.iconSide, height: Self.iconSide)
+        iconHost.frame = NSRect(x: (bounds.width - Self.iconSide) / 2, y: 8, width: Self.iconSide, height: Self.iconSide)
         iconLayer.bounds = CGRect(x: 0, y: 0, width: Self.iconSide, height: Self.iconSide)
         iconLayer.position = CGPoint(x: Self.iconSide / 2, y: Self.iconSide / 2)
         iconLayer.contents = icon
@@ -428,8 +439,8 @@ private final class LauncherCell: NSView {
         iconLayer.contentsScale = NSScreen.main?.backingScaleFactor ?? 2
         iconLayer.shadowColor = NSColor.black.cgColor
         // The shape of a macOS app icon, so the shadow needs no offscreen pass over each icon's pixels.
-        iconLayer.shadowPath = CGPath(roundedRect: iconLayer.bounds.insetBy(dx: 5, dy: 5), cornerWidth: 9.5,
-                                      cornerHeight: 9.5, transform: nil)
+        iconLayer.shadowPath = CGPath(roundedRect: iconLayer.bounds.insetBy(dx: 5.5, dy: 5.5), cornerWidth: 10,
+                                      cornerHeight: 10, transform: nil)
         applyLift(false)
         iconHost.layer?.addSublayer(iconLayer)
         addSubview(iconHost)
@@ -438,11 +449,11 @@ private final class LauncherCell: NSView {
         nameLabel.textColor = .labelColor
         nameLabel.alignment = .center
         nameLabel.lineBreakMode = .byTruncatingTail
-        nameLabel.frame = NSRect(x: 6, y: 66, width: bounds.width - 12, height: 15)
+        nameLabel.frame = NSRect(x: 6, y: 67, width: bounds.width - 12, height: 15)
         addSubview(nameLabel)
 
         if running {
-            let dot = NSView(frame: NSRect(x: bounds.midX - 2, y: 84, width: 4, height: 4))
+            let dot = NSView(frame: NSRect(x: bounds.midX - 2, y: 85, width: 4, height: 4))
             dot.wantsLayer = true
             dot.layer?.backgroundColor = NSColor.secondaryLabelColor.cgColor
             dot.layer?.cornerRadius = 2
@@ -518,5 +529,31 @@ private final class LauncherCell: NSView {
     override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+}
+
+/// Title of a launcher section, followed by a hairline to the right edge.
+private final class LauncherSectionTitle: NSView {
+    private static let font = NSFont.systemFont(ofSize: 11, weight: .semibold)
+    private let title: String
+
+    init(_ title: String) {
+        self.title = title
+        super.init(frame: .zero)
+        setAccessibilityElement(true)
+        setAccessibilityRole(.staticText)
+        setAccessibilityLabel(title)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    override var isFlipped: Bool { true }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let width = MenuButton.textWidth(title, font: Self.font)
+        MenuButton.draw(title, font: Self.font, color: .secondaryLabelColor,
+                        in: NSRect(x: 0, y: 0, width: width, height: bounds.height))
+        NSColor.labelColor.withAlphaComponent(0.1).setFill()
+        NSRect(x: width + 8, y: bounds.midY, width: max(0, bounds.width - width - 8), height: 1).fill()
     }
 }

@@ -331,8 +331,10 @@ final class AppBrowserPanel: NSPanel, NSSearchFieldDelegate {
             }
             if windows.count == 1, let window = windows.first {
                 let detail = group.app.isHidden ? "Hidden" : window.entry.window?.isMinimized == true ? "Minimized" : nil
-                rows.append(RowView(kind: .app, title: window.entry.name, detail: detail, icon: group.app.icon,
-                                    entry: window.entry))
+                let windowTitle = window.entry.window?.title ?? ""
+                rows.append(RowView(kind: .app, title: appName, detail: detail, icon: group.app.icon,
+                                    entry: window.entry,
+                                    secondaryTitle: windowTitle.isEmpty || windowTitle == appName ? nil : windowTitle))
                 rows += tabRows(window.tabs, of: window.entry, indent: 1)
                 continue
             }
@@ -450,28 +452,30 @@ private final class RowView: NSView {
     var isSelected = false {
         didSet {
             highlight.isHidden = !isSelected
-            let color: NSColor = isSelected ? .alternateSelectedControlTextColor : baseTextColor
-            titleLabel.textColor = color
-            detailLabel.textColor = isSelected ? color.withAlphaComponent(0.8) : .secondaryLabelColor
-            symbol?.contentTintColor = isSelected ? color : .tertiaryLabelColor
+            updateTitle()
+            detailBadge?.isSelected = isSelected
+            symbol?.contentTintColor = isSelected ? .alternateSelectedControlTextColor : .tertiaryLabelColor
         }
     }
 
     private let highlight = NSView()
-    private let titleLabel: NSTextField
-    private let detailLabel: NSTextField
+    private let titleLabel = NSTextField(labelWithString: "")
+    private let title: String
+    /// Shown after the title in a lighter weight and color, e.g. the window title after its app's name.
+    private let secondaryTitle: String?
+    private var detailBadge: BadgeView?
     private var symbol: NSImageView?
     private let baseTextColor: NSColor
 
     init(kind: Kind, title: String, detail: String?, icon: NSImage?, entry: SwitcherEntry?, tab: TabInfo? = nil,
-         tabIndex: Int? = nil) {
+         tabIndex: Int? = nil, secondaryTitle: String? = nil) {
         self.kind = kind
         self.entry = entry
         self.tab = tab
+        self.title = title
+        self.secondaryTitle = secondaryTitle
         key = [kind == .appHeader ? "header" : "row", entry.map { "\($0.app.processIdentifier)" } ?? "",
                entry?.window.map { "\($0.id)" } ?? "", tabIndex.map { "\($0)" } ?? ""].joined(separator: "|")
-        titleLabel = NSTextField(labelWithString: title)
-        detailLabel = NSTextField(labelWithString: detail ?? "")
         baseTextColor = kind == .appWithoutWindows || kind == .empty ? .secondaryLabelColor : .labelColor
         super.init(frame: NSRect(x: 0, y: 0, width: 400, height: kind.height))
 
@@ -510,33 +514,57 @@ private final class RowView: NSView {
             leading = 12
         }
 
-        switch kind {
-        case .window: titleLabel.font = .systemFont(ofSize: 13)
-        case .tab: titleLabel.font = .systemFont(ofSize: 12)
-        default: titleLabel.font = .systemFont(ofSize: 13, weight: .semibold)
-        }
-        titleLabel.textColor = baseTextColor
         titleLabel.lineBreakMode = .byTruncatingTail
-        detailLabel.font = .systemFont(ofSize: 11)
-        detailLabel.textColor = .secondaryLabelColor
-        detailLabel.alignment = .right
-        detailLabel.sizeToFit()
-        let detailWidth = detail == nil ? 0 : detailLabel.frame.width + 4
+        updateTitle()
+        var titleEnd = bounds.width - 12
+        if let detail {
+            // The current tab's badge takes the accent color; the others are neutral.
+            let badge = BadgeView(text: detail, isAccent: tab?.isSelected == true)
+            let width = badge.naturalWidth
+            badge.frame = NSRect(x: bounds.width - 10 - width, y: (kind.height - BadgeView.height) / 2,
+                                 width: width, height: BadgeView.height)
+            badge.autoresizingMask = [.minXMargin]
+            addSubview(badge)
+            detailBadge = badge
+            titleEnd = badge.frame.minX - 8
+        }
         let textHeight: CGFloat = 17
-        detailLabel.frame = NSRect(x: bounds.width - 12 - detailWidth, y: (kind.height - textHeight) / 2 - 1,
-                                   width: detailWidth, height: textHeight)
-        detailLabel.autoresizingMask = [.minXMargin]
         titleLabel.frame = NSRect(x: leading, y: (kind.height - textHeight) / 2,
-                                  width: detailLabel.frame.minX - 8 - leading, height: textHeight)
+                                  width: titleEnd - leading, height: textHeight)
         titleLabel.autoresizingMask = [.width]
         addSubview(titleLabel)
-        addSubview(detailLabel)
-        toolTip = title
+        toolTip = secondaryTitle.map { "\(title) – \($0)" } ?? title
     }
 
     required init?(coder: NSCoder) { fatalError() }
 
     override var isFlipped: Bool { true }
+
+    /// The title, then the secondary title in a regular weight and a secondary color; white on the selection.
+    private func updateTitle() {
+        let font: NSFont
+        switch kind {
+        case .window: font = .systemFont(ofSize: 13)
+        case .tab: font = .systemFont(ofSize: 12)
+        default: font = .systemFont(ofSize: 13, weight: .semibold)
+        }
+        let style = NSMutableParagraphStyle()
+        style.lineBreakMode = .byTruncatingTail
+        let primary: NSColor = isSelected ? .alternateSelectedControlTextColor : baseTextColor
+        let text = NSMutableAttributedString(string: title, attributes: [.font: font, .foregroundColor: primary,
+                                                                        .paragraphStyle: style])
+        if let secondaryTitle {
+            let secondary: NSColor = isSelected ? primary.withAlphaComponent(0.8) : .secondaryLabelColor
+            text.append(NSAttributedString(string: "  ·  ", attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .paragraphStyle: style,
+                .foregroundColor: isSelected ? primary.withAlphaComponent(0.6) : NSColor.tertiaryLabelColor,
+            ]))
+            text.append(NSAttributedString(string: secondaryTitle, attributes: [
+                .font: NSFont.systemFont(ofSize: 13), .foregroundColor: secondary, .paragraphStyle: style,
+            ]))
+        }
+        titleLabel.attributedStringValue = text
+    }
 
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
@@ -550,5 +578,45 @@ private final class RowView: NSView {
     override func mouseDown(with event: NSEvent) {}
     override func mouseUp(with event: NSEvent) {
         if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+}
+
+/// Capsule with a short status, such as "Minimized" or "2 windows", at the end of a row.
+private final class BadgeView: NSView {
+    static let height: CGFloat = 18
+    private static let font = NSFont.systemFont(ofSize: 10.5, weight: .medium)
+
+    var isSelected = false {
+        didSet { if isSelected != oldValue { needsDisplay = true } }
+    }
+    private let text: String
+    private let isAccent: Bool
+
+    init(text: String, isAccent: Bool) {
+        self.text = text
+        self.isAccent = isAccent
+        super.init(frame: .zero)
+    }
+
+    required init?(coder: NSCoder) { fatalError() }
+
+    var naturalWidth: CGFloat { MenuButton.textWidth(text, font: Self.font) + 14 }
+
+    override func draw(_ dirtyRect: NSRect) {
+        let path = NSBezierPath(roundedRect: bounds, xRadius: bounds.height / 2, yRadius: bounds.height / 2)
+        let fill: NSColor, color: NSColor
+        if isSelected {
+            fill = NSColor.white.withAlphaComponent(0.22)
+            color = .alternateSelectedControlTextColor
+        } else if isAccent {
+            fill = NSColor.controlAccentColor.withAlphaComponent(0.2)
+            color = .controlAccentColor
+        } else {
+            fill = NSColor.labelColor.withAlphaComponent(0.08)
+            color = .secondaryLabelColor
+        }
+        fill.setFill()
+        path.fill()
+        MenuButton.draw(text, font: Self.font, color: color, in: bounds, alignment: .center)
     }
 }

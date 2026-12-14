@@ -272,9 +272,10 @@ private final class ItemView: NSView {
         } else if dimmed {
             // Apps without windows: an empty, dashed slot.
             let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 4, dy: 4), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
-            path.lineWidth = 1.5
-            path.setLineDash([6, 4], count: 2, phase: 0)
-            NSColor.secondaryLabelColor.withAlphaComponent(0.35).setStroke()
+            path.lineWidth = 1
+            path.setLineDash([4, 4], count: 2, phase: 0)
+            path.lineCapStyle = .round
+            NSColor.secondaryLabelColor.withAlphaComponent(0.3).setStroke()
             path.stroke()
         }
         let content = bounds.insetBy(dx: inset, dy: inset)
@@ -283,7 +284,8 @@ private final class ItemView: NSView {
             let side = min(content.width, content.height)
             let iconRect = NSRect(x: content.midX - side / 2, y: content.midY - side / 2, width: side, height: side)
             drawIcon(in: isSelected ? lifted(iconRect) : iconRect, raised: isSelected)
-            drawStatus(at: NSPoint(x: iconRect.maxX - side * 0.08, y: iconRect.maxY - side * 0.08), scale: side)
+            // On the icon's top-right corner, inside the slot's edge.
+            drawStatus(at: NSPoint(x: iconRect.maxX - side * 0.14, y: iconRect.maxY - side * 0.14), scale: side)
             return
         }
         let fit = min(content.width / CGFloat(snapshot.width), content.height / CGFloat(snapshot.height))
@@ -313,11 +315,17 @@ private final class ItemView: NSView {
         drawStatus(at: NSPoint(x: imageRect.maxX - 4, y: imageRect.maxY - 4), scale: imageRect.height)
     }
 
-    /// A darker (in dark mode, lighter) shade of the panel's background, without an edge.
+    /// A darker (in dark mode, lighter) shade of the panel's background, lit from the top, with a hairline edge.
     private func drawSelection() {
-        let path = NSBezierPath(roundedRect: bounds.insetBy(dx: 3, dy: 3), xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
-        NSColor.labelColor.withAlphaComponent(0.14).setFill()
-        path.fill()
+        let rect = bounds.insetBy(dx: 3, dy: 3)
+        let path = NSBezierPath(roundedRect: rect, xRadius: Self.cornerRadius, yRadius: Self.cornerRadius)
+        NSGradient(starting: NSColor.labelColor.withAlphaComponent(0.2),
+                   ending: NSColor.labelColor.withAlphaComponent(0.11))?.draw(in: path, angle: -90)
+        let edge = NSBezierPath(roundedRect: rect.insetBy(dx: 0.5, dy: 0.5), xRadius: Self.cornerRadius - 0.5,
+                                yRadius: Self.cornerRadius - 0.5)
+        edge.lineWidth = 1
+        NSColor.labelColor.withAlphaComponent(0.1).setStroke()
+        edge.stroke()
     }
 
     private func drawIcon(in rect: NSRect, raised: Bool, fraction: CGFloat? = nil) {
