@@ -17,6 +17,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private let launcher = LauncherPanel()
     /// ⌥⇥, anywhere, opens `browser`, then each press selects the next entry; releasing ⌥ leaves it open.
     private var browserHotKey: HotKey?
+    private var launcherHotKey: HotKey?
     /// Steps the browser down while ⌥⇥ is held, as a held ↓ does; Carbon hot keys do not auto-repeat.
     private var browserRepeat: Timer?
     /// Right click (or ⌃-click) on the status item: the settings.
@@ -101,6 +102,15 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             guard let self, !self.isMenuOpen else { return }
             if self.browser.isVisible { self.browser.selectNextEntry() } else { self.showBrowser() }
             self.startBrowserRepeat()
+        }
+        launcherHotKey = HotKey(keyCode: kVK_Escape, modifiers: cmdKey) { [weak self] in
+            guard let self, !self.isMenuOpen else { return }
+            if self.launcher.isVisible {
+                self.launcher.dismiss()
+            } else {
+                self.browser.dismiss()
+                self.launcher.show()
+            }
         }
         let trusted = AXIsProcessTrustedWithOptions(["AXTrustedCheckOptionPrompt": true] as CFDictionary)
         log.info("Accessibility trusted: \(trusted)")
