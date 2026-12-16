@@ -10,6 +10,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     private lazy var controller = SwitcherController(tracker: tracker)
     private lazy var eventTap = EventTap(controller: controller)
     private let dockPreview = DockPreviewController()
+    private var quitsAfterMenuCloses = false
     private var statusItem: NSStatusItem!
     /// ⌥⇥: what the ⌘⇥ switcher lists, in its order, in a panel in the middle of the screen.
     private let browser = AppBrowserPanel()
@@ -191,7 +192,20 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
     // MARK: - Menu
 
     /// Also detached after the click that showed it returns.
-    func menuDidClose(_ menu: NSMenu) { statusItem.menu = nil }
+    func menuDidClose(_ menu: NSMenu) {
+        statusItem.menu = nil
+        if quitsAfterMenuCloses {
+            // Gives the menu's closing time to reach the system before exiting.
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { NSApp.terminate(nil) }
+        }
+    }
+
+    /// Quitting while the menu is open leaves the Dock thinking a menu is still showing, and it stops sliding in, so the
+    /// menu closes first.
+    @objc private func quitFromMenu() {
+        quitsAfterMenuCloses = true
+        statusItem.menu?.cancelTracking()
+    }
 
     func menuNeedsUpdate(_ menu: NSMenu) {
         buildMenu(menu)
@@ -222,7 +236,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
         menu.addItem(.separator())
         menu.addItem(MenuLayout.item(footerRow()))
         // Not shown; keeps ⌘Q working while the menu is open.
-        let quit = NSMenuItem(title: "Quit AppSwitcher", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        let quit = NSMenuItem(title: "Quit AppSwitcher", action: #selector(quitFromMenu), keyEquivalent: "q")
+        quit.target = self
         quit.isHidden = true
         quit.allowsKeyEquivalentWhenHidden = true
         menu.addItem(quit)
@@ -317,7 +332,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSMenuDelegate {
             self?.rebuildOpenMenu()
         }
         let quit = PillButton(title: "Quit", symbol: "power")
-        quit.onClick = { NSApp.terminate(nil) }
+        quit.onClick = { [weak self] in self?.quitFromMenu() }
         return FooterRow(toggle: login, buttons: [quit])
     }
 
