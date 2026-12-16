@@ -23,6 +23,28 @@ Same as the built-in switcher:
 - hovering selects, clicking switches
 - tap ⌘, then press it again within 0.35 s and hold it: ⌘⇥ opens the built-in switcher for that press
 
+Global, in any app:
+
+- ⌥⇥: open the window/tab list; pressed again: next entry; held: keeps moving down
+- ⌃⇥ (with or without ⌥): previous entry in the window/tab list
+- ⌘Esc: open / close the application grid
+- ⌘⌘B (tap ⌘, then hold it and press B): blur on / off for the current desktop
+- ⌘⌘+ / ⌘⌘-: increase / decrease the blur amount; pressed twice quickly: maximum / minimum
+
+Window/tab list (⌥⇥):
+
+- typing filters by app name, window title and tab title
+- ↑ / ↓: select (wraps around)
+- Return or ⇥: switch
+- Esc: clear the search, or close the panel when it is empty
+
+Application grid (⌘Esc):
+
+- typing filters by name
+- arrow keys: select
+- Return: open
+- Esc: clear the search, or close the panel
+
 ## Each window separately
 
 With Each Window Separately (menu-bar menu, ⌘⇥ Switcher card, on by default) on, every window is its own entry, named by its app and title, most recently focused first; switching to one brings that window to the front, switching Space and restoring it if minimized. Window focus is seen when an app activates and when the switcher opens, so windows changed within an app (⌘`, a click) move up only then. Q quits the window's app, removing all its windows.
