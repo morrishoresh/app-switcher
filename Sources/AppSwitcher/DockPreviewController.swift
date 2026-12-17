@@ -11,9 +11,12 @@ final class DockPreviewController {
     private static let iconSlack: CGFloat = 6
     private static let thumbnailCacheLimit = 200
     /// Pointer rest on a tab title before that tab is selected, so passing over titles selects nothing.
-    private static let tabHoverDelay: TimeInterval = 0.15
+    private static let tabHoverDelay: TimeInterval = 0.35
     /// Time for the app to draw a newly selected tab before it is captured.
     private static let tabDrawDelay: TimeInterval = 0.3
+    /// Longest wait for an app with native tabs to bring the selected tab's window to the front.
+    private static let tabSwitchTimeout: TimeInterval = 3
+    private static let tabSwitchPollInterval: TimeInterval = 0.1
     /// Time for the app to close a window or tab before the preview is listed again.
     private static let closeDelay: TimeInterval = 0.4
 
@@ -52,6 +55,10 @@ final class DockPreviewController {
         panel.onWindowClick = { [weak self] in self?.focus(window: $0, tab: nil) }
         panel.onTabClick = { [weak self] in self?.focus(window: $0, tab: $1) }
         panel.onTabHover = { [weak self] in self?.tabHovered(window: $0, tab: $1) }
+        panel.onTabHoverEnd = { [weak self] in
+            self?.pendingTabSelect?.cancel()
+            self?.pendingTabSelect = nil
+        }
         panel.onWindowClose = { [weak self] in self?.close(window: $0, tab: nil) }
         panel.onTabClose = { [weak self] in self?.close(window: $0, tab: $1) }
     }
@@ -176,31 +183,81 @@ final class DockPreviewController {
         let window = shown.windows[index]
         guard window.isOnSpace, window.tabs.indices.contains(tabIndex) else { return }
         let tab = window.tabs[tabIndex]
-        if let cached = tabSnapshots[tab.element] { panel.setThumbnails([window.id: cached]) }
-        let select = DispatchWorkItem { [weak self] in self?.selectTab(tab, in: window) }
+        let select = DispatchWorkItem { [weak self] in
+            guard let self else { return }
+            if let cached = tabSnapshots[tab.element] { panel.setThumbnails([window.id: cached]) }
+            selectTab(tab, in: window)
+        }
         pendingTabSelect = select
         DispatchQueue.main.asyncAfter(deadline: .now() + Self.tabHoverDelay, execute: select)
     }
 
     private func selectTab(_ tab: TabInfo, in window: WindowInfo) {
         let selected = hoverSelectedTabs[window.id] ?? window.tabs.first(where: \.isSelected)?.element
-        if selected != tab.element {
+        let others = Set(shown?.windows.map(\.id) ?? []).subtracting([window.id])
+        let before = Self.tabWindows(at: window.id, excluding: others)
+        let pressed = selected != tab.element
+        if pressed {
             if originalTabs[window.id] == nil, let selected { originalTabs[window.id] = selected }
             AXUIElementPerformAction(tab.element, kAXPressAction as CFString)
             hoverSelectedTabs[window.id] = tab.element
         }
         let current = generation
         let scale = panel.screen?.backingScaleFactor ?? 2
-        DispatchQueue.main.asyncAfter(deadline: .now() + Self.tabDrawDelay) { [weak self] in
-            guard let self, current == self.generation else { return }
+        let deadline = Date().addingTimeInterval(Self.tabSwitchTimeout)
+
+        func capture(_ id: CGWindowID) {
             Task { @MainActor [weak self] in
-                let images = await Thumbnailer.capture(ids: [window.id], maxSize: DockPreviewPanel.thumbnailSize, scale: scale)
-                guard let self, let image = images[window.id] else { return }
+                let images = await Thumbnailer.capture(ids: [id], maxSize: DockPreviewPanel.thumbnailSize, scale: scale)
+                guard let self, let image = images[id] else { return }
                 self.tabSnapshots[tab.element] = image
                 let showing = self.hoverSelectedTabs[window.id] ?? window.tabs.first(where: \.isSelected)?.element
                 if current == self.generation, showing == tab.element { self.panel.setThumbnails([window.id: image]) }
             }
         }
+        // Native tabs (Terminal, Finder) are separate windows at the same frame; the app brings the tab's window to the
+        // front some time after the press, which can take over a second while it is in the background.
+        func waitForTabWindow() {
+            guard current == generation, (hoverSelectedTabs[window.id] ?? selected) == tab.element else { return }
+            let front = Self.tabWindows(at: window.id, excluding: others).front
+            if let front, front != before.front {
+                // The window comes forward already drawn; a moment for it to settle.
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.tabSwitchPollInterval) { capture(front) }
+            } else if Date() > deadline {
+                capture(front ?? window.id)
+            } else {
+                DispatchQueue.main.asyncAfter(deadline: .now() + Self.tabSwitchPollInterval) { waitForTabWindow() }
+            }
+        }
+        if before.count > 1, pressed {
+            waitForTabWindow()
+        } else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.tabDrawDelay) { [weak self] in
+                guard let self, current == self.generation else { return }
+                capture(before.count > 1 ? before.front ?? window.id : window.id)
+            }
+        }
+    }
+
+    /// Windows of the same app at the same frame as `id`, leaving out `excluded`, the app's other listed windows: more
+    /// than one for native tabs, which are separate windows. `front` is the frontmost of them on screen.
+    private static func tabWindows(at id: CGWindowID, excluding excluded: Set<CGWindowID>) -> (front: CGWindowID?, count: Int) {
+        func frame(_ entry: [String: Any]) -> CGRect? {
+            (entry[kCGWindowBounds as String] as? NSDictionary).flatMap { CGRect(dictionaryRepresentation: $0) }
+        }
+        // The array holds the window numbers themselves, not CFNumbers.
+        var number = UnsafeRawPointer(bitPattern: UInt(id))
+        guard let info = (CGWindowListCreateDescriptionFromArray(CFArrayCreate(nil, &number, 1, nil)) as? [[String: Any]])?.first,
+              let pid = info[kCGWindowOwnerPID as String] as? pid_t, let bounds = frame(info)
+        else { return (nil, 0) }
+        // Front to back.
+        let all = CGWindowListCopyWindowInfo([.optionAll, .excludeDesktopElements], kCGNullWindowID) as? [[String: Any]] ?? []
+        let matches = all.filter {
+            guard let number = $0[kCGWindowNumber as String] as? CGWindowID, !excluded.contains(number) else { return false }
+            return $0[kCGWindowOwnerPID as String] as? pid_t == pid && $0[kCGWindowLayer as String] as? Int == 0 && frame($0) == bounds
+        }
+        let front = matches.first { $0[kCGWindowIsOnscreen as String] as? Bool == true }
+        return (front?[kCGWindowNumber as String] as? CGWindowID, matches.count)
     }
 
     /// Puts back the tabs that hovering selected, except in `kept`, the window just clicked.

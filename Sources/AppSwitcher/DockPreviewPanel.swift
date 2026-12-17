@@ -5,6 +5,8 @@ final class DockPreviewPanel: NSPanel {
     var onWindowClick: ((Int) -> Void)?
     var onTabClick: ((_ window: Int, _ tab: Int) -> Void)?
     var onTabHover: ((_ window: Int, _ tab: Int) -> Void)?
+    /// The pointer left a tab title.
+    var onTabHoverEnd: (() -> Void)?
     var onWindowClose: ((Int) -> Void)?
     var onTabClose: ((_ window: Int, _ tab: Int) -> Void)?
 
@@ -83,6 +85,7 @@ final class DockPreviewPanel: NSPanel {
             card.onClick = { [weak self] in self?.onWindowClick?(index) }
             card.onTabClick = { [weak self] in self?.onTabClick?(index, $0) }
             card.onTabHover = { [weak self] in self?.onTabHover?(index, $0) }
+            card.onTabHoverEnd = { [weak self] in self?.onTabHoverEnd?() }
             card.onClose = { [weak self] in self?.onWindowClose?(index) }
             card.onTabClose = { [weak self] in self?.onTabClose?(index, $0) }
             container.addSubview(card)
@@ -166,12 +169,16 @@ private class HoverView: NSView {
     }
 
     var onEnter: (() -> Void)?
+    var onExit: (() -> Void)?
 
     override func mouseEntered(with event: NSEvent) {
         isHovered = true
         onEnter?()
     }
-    override func mouseExited(with event: NSEvent) { isHovered = false }
+    override func mouseExited(with event: NSEvent) {
+        isHovered = false
+        onExit?()
+    }
     override func mouseDown(with event: NSEvent) { onClick?() }
     override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
 }
@@ -179,6 +186,7 @@ private class HoverView: NSView {
 private final class CardView: HoverView {
     var onTabClick: ((Int) -> Void)?
     var onTabHover: ((Int) -> Void)?
+    var onTabHoverEnd: (() -> Void)?
     var onClose: (() -> Void)?
     var onTabClose: ((Int) -> Void)?
 
@@ -252,6 +260,7 @@ private final class CardView: HoverView {
                                  title: tab.title, isSelected: tab.isSelected)
             row.onClick = { [weak self] in self?.onTabClick?(index) }
             row.onEnter = { [weak self] in self?.onTabHover?(index) }
+            row.onExit = { [weak self] in self?.onTabHoverEnd?() }
             row.onClose = { [weak self] in self?.onTabClose?(index) }
             addSubview(row)
             rowTop -= Self.tabHeight
