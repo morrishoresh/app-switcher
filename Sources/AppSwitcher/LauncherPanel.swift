@@ -274,6 +274,7 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
                 let cellIndex = cells.count
                 cell.onHover = { [weak self] in self?.hover(cellIndex) }
                 cell.onClick = { [weak self] in self?.open(cellIndex) }
+                cell.onDragExit = { [weak self] in self?.dismiss() }
                 list.addSubview(cell)
                 cells.append(cell)
                 positions.append((gridRow, column))
@@ -393,12 +394,21 @@ final class LauncherPanel: NSPanel, NSSearchFieldDelegate {
 }
 
 /// One app in the launcher grid: its icon, its name under it and, while it runs, a dot under the name.
-private final class LauncherCell: NSView {
+/// Dragging it out drops the app's file URL elsewhere, as from Launchpad: the Dock, AppTray or another app adds it,
+/// and Finder or the desktop makes an alias.
+private final class LauncherCell: NSView, NSDraggingSource {
     private static let iconSide: CGFloat = 56
+    /// Distance the pointer moves with the button down before a click becomes a drag.
+    private static let dragThreshold: CGFloat = 4
 
     let url: URL
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
+    /// Called once when a drag of the cell leaves the panel, so the panel can close and uncover what is under it.
+    var onDragExit: (() -> Void)?
+
+    private var mouseDownPoint: NSPoint?
+    private var exitedPanel = false
     /// Shown as AppTray shows the app under the pointer: a faint rounded fill, and the icon rising with its shadow
     /// spreading.
     var isSelected = false {
@@ -526,9 +536,66 @@ private final class LauncherCell: NSView {
 
     override func mouseEntered(with event: NSEvent) { onHover?() }
     override func mouseMoved(with event: NSEvent) { onHover?() }
-    override func mouseDown(with event: NSEvent) {}
+    override func mouseDown(with event: NSEvent) {
+        mouseDownPoint = event.locationInWindow
+    }
+
+    override func mouseDragged(with event: NSEvent) {
+        guard let start = mouseDownPoint,
+              hypot(event.locationInWindow.x - start.x, event.locationInWindow.y - start.y) >= Self.dragThreshold
+        else { return }
+        mouseDownPoint = nil
+        exitedPanel = false
+        let item = NSDraggingItem(pasteboardWriter: url as NSURL)
+        item.setDraggingFrame(iconHost.frame, contents: iconLayer.contents)
+        beginDraggingSession(with: [item], event: event, source: self)
+    }
+
     override func mouseUp(with event: NSEvent) {
-        if bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+        defer { mouseDownPoint = nil }
+        if mouseDownPoint != nil, bounds.contains(convert(event.locationInWindow, from: nil)) { onClick?() }
+    }
+
+    // MARK: - NSDraggingSource
+
+    func draggingSession(_ session: NSDraggingSession, sourceOperationMaskFor context: NSDraggingContext) -> NSDragOperation {
+        // Nothing in the panel takes the app, not even the search field as text.
+        guard context == .outsideApplication else { return [] }
+        // Finder copies an app it is allowed to copy and moves one it is allowed to move; an alias is what is meant.
+        return Self.finderIsUnder(NSEvent.mouseLocation) ? .link : [.copy, .link, .generic]
+    }
+
+    func draggingSession(_ session: NSDraggingSession, movedTo screenPoint: NSPoint) {
+        guard !exitedPanel, let window, !window.frame.contains(screenPoint) else { return }
+        exitedPanel = true
+        // The panel closes, so a drop that nothing takes has nowhere to slide back to.
+        session.animatesToStartingPositionsOnCancelOrFail = false
+        onDragExit?()
+    }
+
+    /// Whether the frontmost window at `point` (screen coordinates) is Finder's: a Finder window or the desktop.
+    private static func finderIsUnder(_ point: NSPoint) -> Bool {
+        guard let primary = NSScreen.screens.first,
+              let windows = CGWindowListCopyWindowInfo([.optionOnScreenOnly, .excludeDesktopElements], kCGNullWindowID)
+                as? [[String: Any]]
+        else { return false }
+        let ownPID = ProcessInfo.processInfo.processIdentifier
+        // The drag image and the cursor sit above every window that could take the drop.
+        let topLevel = Int(CGWindowLevelForKey(.draggingWindow))
+        let flipped = CGPoint(x: point.x, y: primary.frame.maxY - point.y)
+        let frontmost = windows.first { info in
+            guard let pid = info[kCGWindowOwnerPID as String] as? pid_t, pid != ownPID,
+                  info[kCGWindowLayer as String] as? Int ?? 0 < topLevel,
+                  (info[kCGWindowAlpha as String] as? Double ?? 1) > 0,
+                  let boundsInfo = info[kCGWindowBounds as String] as? NSDictionary,
+                  let bounds = CGRect(dictionaryRepresentation: boundsInfo)
+            else { return false }
+            return bounds.contains(flipped)
+        }
+        // Past every window is the desktop, which Finder draws.
+        guard let frontmost else { return true }
+        let pid = frontmost[kCGWindowOwnerPID as String] as? pid_t ?? 0
+        return NSRunningApplication(processIdentifier: pid)?.bundleIdentifier == "com.apple.finder"
     }
 }
 
